@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import CryptoKit
 @testable import Codenotch
 
@@ -16,6 +17,46 @@ final class WikiVibeKeysTests: XCTestCase {
         configuration.protocolClasses = [KeysProtocol.self]
         client = URLSession(configuration: configuration)
         return WikiVibeKeysAPI(client: client)
+    }
+
+    func testTeamSelectionIsolatedAndApplied() async throws {
+        let fixture = KeysAuthFixture(refreshStarted: nil)
+        let auth = WikiVibeAuthCoordinator(api: fixture, store: KeysStore(fixture.initial))
+        await auth.restore(); auth.stopWalletPolling()
+        let service = api { request in
+            if request.url?.path == "/v1/models" {
+                guard request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-team" else { return (403, "") }
+                return (200, #"{"data":[{"id":"a/chat"},{"id":"b/chat"}]}"#)
+            }
+            let team = request.url?.query?.contains("scope=team") == true
+            return (200, #"{"code":0,"data":{"pages":1,"items":[{"id":1,"name":"test","key":"fixture-\#(team ? "team" : "personal")","status":"active"}]}}"#)
+        }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: home) }
+        let model = WikiVibeKeysController(api: service, service: WikiVibeAgentService(home: home), defaults: defaults)
+        await model.load(auth: auth)
+        model.selectedKeyID = 1
+        await model.changeScope(.team, auth: auth)
+        XCTAssertNil(model.selectedKeyID)
+        model.selectedKeyID = 1
+        model.agents = [.pi]
+        await model.loadModels(auth: auth)
+        model.selectModels([])
+        XCTAssertFalse(model.canPreview)
+        model.selectModels(["b/chat"])
+        let view = NSHostingView(rootView: WikiVibeAPIKeysView(auth: auth, model: model).frame(width: 420))
+        XCTAssertGreaterThan(view.fittingSize.height, 180)
+        await model.prepare(auth: auth)
+        await model.apply(auth: auth)
+        let config = try String(contentsOf: home.appendingPathComponent(".pi/agent/models.json"), encoding: .utf8)
+        XCTAssertTrue(config.contains("fixture-team") && config.contains("b/chat"))
+        XCTAssertFalse(config.contains("a/chat"))
+        await model.changeScope(.personal, auth: auth)
+        XCTAssertEqual(model.selectedKeyID, 1)
+        XCTAssertTrue(model.models.isEmpty && model.selectedModels.isEmpty)
     }
 
     func testContextPreferencesAreScopedAndPreviewChangesRequireConfirmation() async throws {
@@ -119,18 +160,59 @@ final class WikiVibeKeysTests: XCTestCase {
         await authAPI.expireAccess()
         let wallet = Task { await auth.loadWallet() }
         await fulfillment(of: [started], timeout: 2)
+        let usage = Task { try await auth.usageTotals(from: "2026-02-01", to: "2026-02-28") }
         let keysAPI = KeysFixture(started: keyStarted)
         let keys = Task { try await auth.accountAPIKeys(using: keysAPI) }
         await fulfillment(of: [keyStarted], timeout: 2)
         await authAPI.releaseRefresh()
         await wallet.value
         _ = try await keys.value
+        let totals = try await usage.value
+        XCTAssertEqual(totals.requests, 27)
         let refreshCount = await authAPI.refreshCount
         XCTAssertEqual(refreshCount, 1)
         XCTAssertEqual(store.value?.refreshToken, "rotated-refresh")
         XCTAssertNotNil(auth.wallet)
         XCTAssertNotNil(auth.account)
     }
+
+    func testCancelledReportDoesNotRetryOrCancelSharedRenewal() async throws {
+        let started = expectation(description: "report triggered rotation")
+        let api = KeysAuthFixture(refreshStarted: started)
+        let store = KeysStore(api.initial)
+        let auth = WikiVibeAuthCoordinator(api: api, store: store)
+        await auth.restore(); auth.stopWalletPolling()
+        let report = Task { try await auth.usageTotals(from: "2026-01-01", to: "2026-01-02") }
+        await fulfillment(of: [started], timeout: 2)
+        report.cancel()
+        await api.releaseRefresh()
+        do { _ = try await report.value; XCTFail("Cancelled report returned data") }
+        catch is CancellationError {}
+        let attempts = await api.reportAttempts
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(store.value?.refreshToken, "rotated-refresh")
+        XCTAssertEqual(auth.wallet?.regular, 1)
+    }
+
+    func testOldReportCannotReturnAfterRestoringIdenticalSession() async throws {
+        let started = expectation(description: "report suspended")
+        let api = KeysAuthFixture(refreshStarted: nil, trendStarted: started)
+        let store = KeysStore(api.initial)
+        let auth = WikiVibeAuthCoordinator(api: api, store: store)
+        await auth.restore(); auth.stopWalletPolling()
+        let task = Task { try await auth.usageTrend(from: "2026-02-01", to: "2026-02-01") }
+        await fulfillment(of: [started], timeout: 2)
+        let models = try await auth.usageModels(from: "2026-02-01", to: "2026-02-01")
+        XCTAssertEqual(models.first?.actualCost, 2)
+        await auth.signOut()
+        store.value = api.initial
+        await auth.restore(); auth.stopWalletPolling()
+        await api.releaseTrend()
+        do { _ = try await task.value; XCTFail("Old account report escaped its generation") }
+        catch is CancellationError {}
+        XCTAssertEqual(auth.state, .signedIn(api.initial.account))
+    }
+
     func testOldKeyResponseAfterSigningBackIntoSameAccountIsDiscarded() async throws {
         let requested = expectation(description: "key request suspended")
         let authAPI = KeysAuthFixture(refreshStarted: nil)
@@ -494,7 +576,28 @@ private actor KeysAuthFixture: WikiVibeAuthAPIInterface {
     var refreshCount = 0
     private var expired = false
     private var continuation: CheckedContinuation<Void, Never>?
-    init(refreshStarted: XCTestExpectation?) { self.refreshStarted = refreshStarted }
+    private let trendStarted: XCTestExpectation?
+    private var trendContinuation: CheckedContinuation<Void, Never>?
+    private(set) var reportAttempts = 0
+    init(refreshStarted: XCTestExpectation?, trendStarted: XCTestExpectation? = nil) {
+        self.refreshStarted = refreshStarted
+        self.trendStarted = trendStarted
+    }
+    func usageTotals(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone, keyID: Int?) async throws -> UsageTotals {
+        reportAttempts += 1
+        guard session.accessToken == "rotated-access" else { throw WikiVibeAuthError.sessionExpired }
+        return UsageTotals(requests: 27)
+    }
+    func usageTrend(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone) async throws -> [UsageDay] {
+        if let trendStarted {
+            await withCheckedContinuation { trendContinuation = $0; trendStarted.fulfill() }
+        }
+        return [UsageDay(date: from, actualCost: 1)]
+    }
+    func releaseTrend() { trendContinuation?.resume(); trendContinuation = nil }
+    func usageModels(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone) async throws -> [UsageModelCost] {
+        [UsageModelCost(model: "example", actualCost: 2)]
+    }
     func expireAccess() { expired = true }
     func releaseRefresh() { continuation?.resume(); continuation = nil }
     nonisolated func authorizationURL(pkce: WikiVibePKCE, redirectURI: String) throws -> URL { URL(string: "https://auth.wikivibe.dev")! }
