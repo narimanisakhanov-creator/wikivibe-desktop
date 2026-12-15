@@ -49,6 +49,10 @@ with tempfile.TemporaryDirectory() as home:
     assert desktop.model_button.get_sensitive()
 
     dashboard = desktop.dashboard
+    from i18n import preference
+    for code in ('ru', 'en', 'zh', 'auto'):
+        dashboard.language.set_active_id(code)
+        assert preference(desktop.home) == code
     dashboard.get_parent().set_current_page(1)
     def pointer(kind, x):
         event = Gdk.Event.new(kind)

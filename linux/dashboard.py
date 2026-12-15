@@ -2,7 +2,7 @@
 import json
 from datetime import date, timedelta
 from gi.repository import Gtk, Gdk, Pango
-from i18n import tr
+from i18n import preference, tr
 from usage import report
 
 
@@ -70,7 +70,12 @@ class Dashboard(Gtk.Box):
         self.columns.set_active(4)
         self.compact = Gtk.CheckButton(label=tr('Compact widget'))
         self.settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=16, spacing=8)
-        for caption, widget in [('Theme', self.theme), ('Maximum columns', self.columns)]:
+        self.language = Gtk.ComboBoxText()
+        for code, name in [('auto', tr('System')), ('ru', 'Русский'), ('en', 'English'), ('zh', '简体中文')]:
+            self.language.append(code, name)
+        self.language.set_active_id(preference(desktop.home))
+        self.language.connect('changed', self.save_language)
+        for caption, widget in [('Language', self.language), ('Theme', self.theme), ('Maximum columns', self.columns)]:
             line = Gtk.Box(spacing=10)
             line.add(Gtk.Label(label=tr(caption)))
             line.add(widget)
@@ -110,6 +115,14 @@ class Dashboard(Gtk.Box):
             toggle.connect('toggled', self.configure)
         self.clear()
         self.configure()
+
+    def save_language(self, combo):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.with_name('language').write_text(combo.get_active_id())
+            self.desktop.status.set_text(tr('Restart WikiVibe to change the language.'))
+        except OSError:
+            self.desktop.status.set_text(tr('Could not save settings.'))
 
     def configure(self, sender=None):
         theme = self.theme.get_active_id()

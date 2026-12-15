@@ -2,6 +2,7 @@
 
 import os
 import re
+from pathlib import Path
 
 
 def system_language():
@@ -10,8 +11,8 @@ def system_language():
                or os.getenv("LANG") or "C")
     for locale in locales.split(":"):
         language = re.split(r"[-_.@]", locale.strip().lower(), maxsplit=1)[0]
-        if language == "ru":
-            return "ru"
+        if language in ("ru", "zh"):
+            return language
         if language in ("en", "c", "posix"):
             break
     return "en"
@@ -161,7 +162,169 @@ _RU.update({
     "WikiVibe {version} is available for Linux.": "Доступна версия WikiVibe {version} для Linux.",
     "Checking for updates...": "Проверяем обновления…"
 })
-_MESSAGES = _RU if system_language() == "ru" else {}
+_RU.update({'Language': 'Язык', 'System': 'Как в системе',
+            'Restart WikiVibe to change the language.': 'Перезапустите WikiVibe для смены языка.'})
+_ZH = {
+    "Open WikiVibe account": "打开 WikiVibe 账户",
+    "Account": "账户",
+    "Refresh account": "刷新账户",
+    "Quit WikiVibe": "退出 WikiVibe",
+    "Signed out": "未登录",
+    "Sign in": "登录",
+    "Sign out": "退出登录",
+    "Cancel": "取消",
+    "Balance unavailable": "余额不可用",
+    "Unavailable": "不可用",
+    "Session not verified": "会话未验证",
+    "Balance: {amount}": "余额：{amount}",
+    "Bonus: {amount}": "赠金：{amount}",
+    "Frozen: {amount}": "冻结：{amount}",
+    "Restoring session...": "正在恢复会话…",
+    "Refreshing account...": "正在刷新账户…",
+    "Signing out...": "正在退出登录…",
+    "Waiting for browser sign-in...": "等待浏览器登录…",
+    "Saving session...": "正在保存会话…",
+    "Sign-in cancelled.": "已取消登录。",
+    "Could not open the default browser.": "无法打开默认浏览器。",
+    "WikiVibe could not complete the operation.": "WikiVibe 无法完成操作。",
+    "API key": "API 密钥",
+    "Gateway": "网关",
+    "Load keys": "加载密钥",
+    "Loading API keys...": "正在加载 API 密钥…",
+    "Personal": "个人",
+    "Team": "团队",
+    "Key {id}": "密钥 {id}",
+    "[redacted]": "[已隐藏]",
+    "Personal keys: {error}": "个人密钥：{error}",
+    "Team keys: {error}": "团队密钥：{error}",
+    "No usable API keys on this account.": "该账户没有可用的 API 密钥。",
+    "The previous key is unavailable. Select another key.": "之前的密钥已不可用，请选择其他密钥。",
+    "This session cannot access these API keys. You are still signed in.": "当前会话无权访问这些密钥，登录状态不变。",
+    "The gateway refused this API key. Choose another key or gateway.": "网关拒绝此密钥，请更换密钥或网关。",
+    "This key does not support: {agents}.": "此密钥不支持：{agents}。",
+    "Available models": "可用模型",
+    "Load models": "加载模型",
+    "Loading models...": "正在加载模型…",
+    "Preview setup": "预览配置",
+    "Preview restore": "预览恢复",
+    "Checking agent configurations...": "正在检查智能体配置…",
+    "Review configuration changes": "检查配置变更",
+    "Agent": "智能体",
+    "Added": "已添加",
+    "Removed": "已删除",
+    "Changed": "已更改",
+    "Missing selections": "缺少所选项",
+    "This file may contain an API key after the change.": "更改后此文件可能包含 API 密钥。",
+    "Restore": "恢复",
+    "Apply": "应用",
+    "No changes to apply.": "没有需要应用的更改。",
+    "Updating agent configurations...": "正在更新智能体配置…",
+    "Configuration files updated: {count}.": "已更新配置文件：{count}。",
+    "WikiVibe returned an unreadable response.": "无法解析 WikiVibe 的响应。",
+    "The WikiVibe session has expired.": "WikiVibe 会话已过期。",
+    "WikiVibe rejected the request (HTTP {code}).": "WikiVibe 拒绝请求（HTTP {code}）。",
+    "Could not reach WikiVibe.": "无法连接 WikiVibe。",
+    "WikiVibe did not accept the request.": "WikiVibe 未接受请求。",
+    "WikiVibe did not report a valid balance.": "WikiVibe 未返回有效余额。",
+    "Unknown WikiVibe gateway.": "未知 WikiVibe 网关。",
+    "No available models for this key.": "此密钥没有可用模型。",
+    "WikiVibe received the sign-in response. Return to the desktop app.": "WikiVibe 已收到登录响应，请返回桌面应用。",
+    "This is not the expected WikiVibe sign-in response.": "WikiVibe 登录响应不符合预期。",
+    "Could not open the local sign-in listener.": "无法启动本地登录监听器。",
+    "The browser sign-in expired.": "浏览器登录已过期。",
+    "Browser sign-in was declined.": "浏览器登录被拒绝。",
+    "The bundled agent setup could not run.": "无法运行内置智能体配置工具。",
+    "The bundled Node.js is not compatible.": "内置 Node.js 不兼容。",
+    "No compatible models for this agent.": "此智能体没有兼容模型。",
+    "The configuration changed. Review a new preview.": "配置已更改，请重新预览。",
+    "Another configuration operation is in progress.": "另一项配置操作正在进行。",
+    "The existing configuration could not be read.": "无法读取现有配置。",
+    "The existing configuration path is unsafe.": "现有配置路径不安全。",
+    "Agent setup failed.": "智能体配置失败。",
+    "WikiVibe desktop session": "WikiVibe 桌面会话",
+    "Could not read the system keyring.": "无法读取系统密钥环。",
+    "The saved session was unreadable. Sign in again.": "无法读取已保存的会话，请重新登录。",
+    "Could not save the session in the system keyring.": "无法将会话保存到系统密钥环。",
+    "Could not delete the session from the system keyring.": "无法从系统密钥环删除会话。",
+    "Could not reactivate saved sign-in. Check the WikiVibe settings directory.": "无法恢复登录，请检查 WikiVibe 设置目录。",
+    "Could not remove the saved session or block automatic sign-in. Check the keyring before restarting.": "无法删除会话或阻止自动登录，请在重启前检查密钥环。",
+    "Automatic sign-in is blocked. Unlock the system keyring and restart to retry deletion.": "已阻止自动登录。请解锁密钥环并重启以重试删除。",
+    "Check the WikiVibe settings directory before signing in again.": "请检查 WikiVibe 设置目录后再登录。",
+    "Sign in to WikiVibe first.": "请先登录 WikiVibe。",
+    "The WikiVibe balance could not be read.": "无法读取 WikiVibe 余额。",
+    "Black": "黑色",
+    "Gray": "灰色",
+    "White": "白色",
+    "Theme": "主题",
+    "Statistics": "统计",
+    "Appearance": "外观",
+    "Model speed": "模型速度",
+    "Expenses": "费用",
+    "Requests": "请求数",
+    "Tokens": "令牌数",
+    "Balance forecast": "余额预测",
+    "Daily expenses": "每日费用",
+    "By model": "按模型",
+    "Today": "今天",
+    "7 days": "7 天",
+    "30 days": "30 天",
+    "Custom dates": "自定义日期",
+    "From": "从",
+    "To": "至",
+    "Show report": "显示报告",
+    "All keys": "所有密钥",
+    "Compact widget": "紧凑组件",
+    "Report cards": "报告卡片",
+    "Maximum columns": "最大列数",
+    "Could not save settings.": "无法保存设置。",
+    "Select a period and show the report.": "请选择时间段并显示报告。",
+    "Use YYYY-MM-DD, up to 366 days through today.": "请使用 YYYY-MM-DD 格式，最多 366 天，截止今天。",
+    "Loading report…": "正在加载报告…",
+    "{days} days": "{days} 天",
+    " · Forecast is account-wide": " · 按整个账户预测",
+    "The start date must not be after the end date.": "开始日期不能晚于结束日期。",
+    "The WikiVibe session changed. Refresh the report.": "会话已更改，请刷新报告。",
+    "Show public model speed on hover": "悬停时显示公开模型速度",
+    "Refresh catalog": "刷新目录",
+    "24-hour gateway averages, not your requests. Speed includes the wait for the first token (TTFT). Only selected models are checked every 5 minutes. No API key is used.": "网关最近 24 小时的平均值，并非个人请求。速度包含首个令牌等待时间（TTFT）。每 5 分钟仅检查所选模型，无需 API 密钥。",
+    "Public model": "公开模型",
+    "Could not save model speed settings. Changes apply only until restart.": "无法保存速度设置，更改仅在重启前有效。",
+    "Could not load the public model catalog.": "无法加载公开模型目录。",
+    "Updating model speed…": "正在更新模型速度…",
+    "The public model catalog is empty.": "公开模型目录为空。",
+    "Select models to show in the widget tooltip.": "选择要在组件提示中显示的模型。",
+    "Not in catalog · uncheck to remove": "不在目录中 · 取消勾选以移除",
+    "Update failed": "更新失败",
+    "Loading…": "加载中…",
+    "Stale": "已过期",
+    "No samples": "暂无样本",
+    "{tps} tok/s · TTFT {seconds} s": "{tps} 令牌/秒 · TTFT {seconds} 秒",
+    "Updates": "更新",
+    "Installed version unavailable.": "无法获取已安装版本。",
+    "Installed: {version}": "已安装：{version}",
+    "View release on GitHub": "在 GitHub 上查看版本",
+    "Check for updates": "检查更新",
+    "Could not check for updates. Try again later.": "无法检查更新，请稍后重试。",
+    "No Linux releases found.": "未找到 Linux 版本。",
+    "WikiVibe is up to date.": "WikiVibe 已是最新版。",
+    "WikiVibe {version} is available for Linux.": "WikiVibe Linux 版 {version} 已发布。",
+    "Checking for updates...": "正在检查更新…",
+    "Language": "语言",
+    "System": "跟随系统",
+    "Restart WikiVibe to change the language.": "重启 WikiVibe 后语言设置生效。"
+}
+
+
+def preference(home):
+    try:
+        code = (home / '.config/wikivibe/language').read_text().strip()
+    except (OSError, UnicodeError):
+        return 'auto'
+    return code if code in ('en', 'ru', 'zh') else 'auto'
+
+
+_language = preference(Path.home())
+_MESSAGES = {'ru': _RU, 'zh': _ZH}.get(system_language() if _language == 'auto' else _language, {})
 
 
 def tr(source, **values):
