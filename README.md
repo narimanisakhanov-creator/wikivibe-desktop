@@ -1,5 +1,7 @@
 # WikiVibe for macOS
 
+[WikiVibe для Linux — Debian 13 / MX Linux, Xfce и X11](linux/README.md)
+
 [Русский](#русский) · [English](#english) · [简体中文](#简体中文)
 
 ## Русский
@@ -179,6 +181,8 @@ make test TEST_FLAGS='-only-testing:WikiVibeTests/NotchEdgeTests -only-testing:W
 
 WikiVibe is a macOS app with a screen-edge widget and a menu-bar entry.
 
+[Linux installation and upgrades (Debian 13, Xfce/X11)](linux/README.md)
+
 **Account sign-in and the balance are implemented.** The app signs in to a WikiVibe account through the system browser (Authorization Code + PKCE S256) and keeps the session in the macOS keychain. The balance is read from the server — regular, bonus and on hold — and refreshes on its own. The app does not invent amounts, treat missing data as zero or claim that opening a website signs you in.
 
 ### What works
@@ -346,6 +350,8 @@ Agent configuration uses bundled jsonc-parser 3.3.1 (MIT) and yaml 2.8.3 (ISC). 
 The WikiVibe icon came from a 256×256 local reference image. Larger app-icon sizes are upscaled, not high-resolution originals. Public binary distribution still requires confirmed brand rights and suitable source artwork.
 
 ## 简体中文
+
+[Linux 安装和更新（Debian 13，Xfce/X11）](linux/README.md)
 
 WikiVibe 是一款 macOS 应用，提供屏幕边缘小组件和菜单栏入口。
 
