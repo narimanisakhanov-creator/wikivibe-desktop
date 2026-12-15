@@ -8,6 +8,22 @@ import { applyAgents, previewAgents, restoreAgents } from '../Sources/Resources/
 import { parseDocument } from '../Sources/Resources/AgentSetup/vendor/yaml/browser/index.js';
 import { parse as parseJSONC } from '../Sources/Resources/AgentSetup/vendor/jsonc-parser/lib/esm/main.js';
 
+test('Linux Pi rotates stale auth and a changed prefix without losing unrelated settings', { skip: process.platform !== 'linux' }, async t => {
+  const home = await homeFor(t);
+  const auth = { wikivibe: { type: 'api_key', key: 'old-fixture' }, other: { type: 'api_key', key: 'other' } };
+  const settings = { defaultProvider: 'wikivibe', defaultModel: 'old/gpt-6.1-sol', theme: 'dark' };
+  const read = async file => JSON.parse(await fs.readFile(path.join(home, '.pi/agent', file + '.json')));
+  await put(home, '.pi/agent/auth.json', JSON.stringify(auth));
+  await put(home, '.pi/agent/settings.json', JSON.stringify(settings));
+  const next = { ...value, models: [{ id: 'new/gpt-6.1-sol' }] };
+  assert.deepEqual((await applyAgents(['pi'], next, { home })).failures, []);
+  assert.deepEqual(await read('auth'), { other: auth.other });
+  assert.deepEqual(await read('settings'), { ...settings, defaultModel: 'new/gpt-6.1-sol' });
+  await restoreAgents(['pi'], { home });
+  assert.deepEqual(await read('auth'), auth);
+  assert.deepEqual(await read('settings'), settings);
+});
+
 const ids = ['gpt-image-2', 'gpt-image-2.5', 'gpt-6.1-sol', 'deepseek-v4.1-flash', 'gemini-3.8-flash', 'glm-5.3'];
 const value = { apiKey: 'fixture-private-key', baseUrl: 'https://api.wikivibe.dev/v1', models: ids.map(id => ({ id })) };
 const directories = { codex: '.codex', opencode: '.config/opencode', claude: '.claude' };

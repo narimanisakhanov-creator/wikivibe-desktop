@@ -1,7 +1,7 @@
 """GTK reporting page; account data stays in memory."""
 import json
 from datetime import date, timedelta
-from gi.repository import Gtk, Gdk, Pango
+from gi.repository import Gtk, Gdk, GLib, Pango
 from i18n import preference, tr
 from usage import report
 
@@ -115,6 +115,21 @@ class Dashboard(Gtk.Box):
             toggle.connect('toggled', self.configure)
         self.clear()
         self.configure()
+        self.pending = None
+        self.connect('map', self.schedule)
+
+    def schedule(self, *_):
+        if self.pending is None and self.get_mapped():
+            self.pending = GLib.timeout_add(450, self.refresh_visible)
+
+    def refresh_visible(self):
+        if self.get_mapped() and self.desktop.account.current:
+            if self.desktop.busy or self.desktop.confirmation_open:
+                return True
+            if self.desktop.account.name is not None:
+                self.load(None)
+        self.pending = None
+        return False
 
     def save_language(self, combo):
         try:
@@ -176,13 +191,17 @@ class Dashboard(Gtk.Box):
         self.key.set_active(0)
 
     def clear(self, *_):
+        if _:
+            self.schedule()
         self.dates.set_visible(self.period.get_active() == 3)
         for value in self.values.values():
             value.set_text('—')
         self.notice.set_text(tr('Select a period and show the report.'))
 
-    def load(self, _):
-        self.clear()
+    def load(self, button):
+        if button and self.pending is not None:
+            GLib.source_remove(self.pending)
+            self.pending = None
         end = date.today()
         if self.period.get_active() == 3:
             try:
