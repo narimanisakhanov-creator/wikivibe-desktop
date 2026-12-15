@@ -3,6 +3,27 @@ import XCTest
 @testable import Codenotch
 
 final class DashboardEdgeTests: XCTestCase {
+    @MainActor
+    func testReportStopsPollingWhenWindowIsOrderedOut() async {
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 180, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let view = ReportVisibilityView()
+        let shown = expectation(description: "Report visible")
+        let hidden = expectation(description: "Report hidden without closing window")
+        var wasVisible = false
+        view.visibilityChanged = { visible in
+            if visible && !wasVisible { shown.fulfill() }
+            if !visible && wasVisible { hidden.fulfill() }
+            wasVisible = visible
+        }
+        window.contentView = view
+        window.orderFrontRegardless()
+        await fulfillment(of: [shown], timeout: 2)
+        window.orderOut(nil)
+        await fulfillment(of: [hidden], timeout: 2)
+    }
+
     func testMissingHoverMetricIsOmittedButZeroSurvives() {
         let wallet = WikiVibeWallet(regular: 12, bonus: nil, frozen: nil, currencyName: "USD", currencySymbol: "$")
         let spending = AccountSpending(today: 0, total: 8, todayRequests: 0, todayTokens: 23)
