@@ -111,10 +111,16 @@ class Desktop(Gtk.Application):
         button.get_accessible().set_name(tooltip)
         button.set_focus_on_click(False)
         button.add(content)
-        button.connect("clicked", self.show_account)
+        button.connect("clicked", self.toggle_account)
         self.edge.add(button)
         self.edge_button = button
-        if 'Wayland' in type(screen.get_display()).__name__:
+        self.edge_press = None
+        self.edge_dragging = False
+        self.edge_position = None
+        button.add_events(Gdk.EventMask.BUTTON1_MOTION_MASK)
+        button.connect('event', self.edge_event)
+        self.wayland = 'Wayland' in type(screen.get_display()).__name__
+        if self.wayland:
             # Wayland does not allow clients to position normal windows globally.
             self.edge.set_decorated(True)
             self.edge.set_skip_taskbar_hint(False)
@@ -133,14 +139,44 @@ class Desktop(Gtk.Application):
         from gi.repository import GdkPixbuf
         return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(RESOURCES / "wikivibe.png"), size, size, True)
 
+    def edge_event(self, button, event):
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.get_button()[1] == 1:
+            self.edge_press = (int(event.x_root), int(event.y_root), *self.edge.get_position())
+            self.edge_dragging = False
+            return True
+        if self.edge_press is None:
+            return False
+        if event.type == Gdk.EventType.BUTTON_RELEASE and event.get_button()[1] == 1:
+            self.edge_press = None
+            if not self.edge_dragging:
+                button.clicked()
+            return True
+        if event.type != Gdk.EventType.MOTION_NOTIFY or not event.state & Gdk.ModifierType.BUTTON1_MASK:
+            return False
+        x, y, left, top = self.edge_press
+        px, py = int(event.x_root), int(event.y_root)
+        if not self.edge_dragging and not button.drag_check_threshold(x, y, px, py):
+            return True
+        self.edge_dragging = True
+        if self.wayland:
+            self.edge_press = None
+            self.edge.begin_move_drag(1, px, py, event.time)
+        else:
+            self.edge_position = (left + px - x, top + py - y)
+            self.place_edge()
+        return True
+
     def place_edge(self, *_args):
         display = self.edge.get_display()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        monitor = (display.get_monitor_at_point(*self.edge_position) if self.edge_position else
+                   display.get_primary_monitor() or display.get_monitor(0))
         if monitor is None:
             return
         work = monitor.get_workarea()
-        width, _height = self.edge.get_size()
-        self.edge.move(work.x + max(0, work.width - width - 12), work.y + 12)
+        width, height = self.edge.get_size()
+        x, y = self.edge_position or (work.x + work.width - width - 12, work.y + 12)
+        self.edge.move(max(work.x, min(x, work.x + work.width - width)),
+                       max(work.y, min(y, work.y + work.height - height)))
 
     def build_account(self):
         self.window = Gtk.ApplicationWindow(application=self, title="WikiVibe")
@@ -233,6 +269,14 @@ class Desktop(Gtk.Application):
         self.status.set_line_wrap(True)
         self.status.set_max_width_chars(70)
         outer.pack_start(self.status, False, False, 0)
+
+    def toggle_account(self, _button):
+        native = self.window.get_window()
+        if self.window.get_visible() and native and not (native.get_state() & Gdk.WindowState.ICONIFIED):
+            self.window.hide()
+        else:
+            self.window.deiconify()
+            self.show_account()
 
     def show_account(self, *_args):
         self.window.show_all()

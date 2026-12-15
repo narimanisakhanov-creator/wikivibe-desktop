@@ -114,15 +114,27 @@ class Dashboard(Gtk.Box):
     def configure(self, sender=None):
         theme = self.theme.get_active_id()
         background, surface, ink = THEMES[theme]
+        # Native GTK popups and dialogs live outside the account window.
+        Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme', theme != 'White')
         self.css.load_from_data(f'''
+            window.account, .account *, .edge * {{ transition: none; }}
             window.account, .account notebook, .account viewport, .account flowbox,
-            .account notebook header, .account headerbar {{ background: {background}; color: {ink}; }}
+            .account notebook header, .account notebook stack, .account headerbar,
+            .account tab, .account checkbutton, .account scrolledwindow,
+            .account flowboxchild {{ background: {background}; color: {ink}; }}
+            .account tab:checked {{ background: {surface}; box-shadow: inset 0 -3px #548aff; }}
             .account button, .account entry, .account treeview, .account .tile,
+            .account treeview.view, .account combobox, .account cellview,
             .edge button {{ background: {surface}; color: {ink}; border-radius: 9px; }}
+            menu, menuitem, popover {{ background: {surface}; color: {ink}; }}
+            menuitem:hover, .account treeview.view:selected, .account entry selection,
+            .account label selection {{ background: #354c9b; color: white; }}
+            menuitem label, menuitem cellview {{ color: inherit; }}
             .account button:hover, .edge button:hover {{ background: mix({surface}, {ink}, 0.12); }}
-            .account label, .edge label {{ color: {ink}; }}
-            .account button:disabled {{ opacity: 0.55; }}
-            .account treeview:selected {{ background: #4051a5; color: white; }}
+            .account label, .account image, .account arrow, .edge label {{
+                color: {ink}; text-shadow: none;
+            }}
+            .account button:disabled {{ opacity: 0.8; }}
         '''.encode())
         self.grid.set_max_children_per_line(int(self.columns.get_active_id()))
         hidden = []
