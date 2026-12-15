@@ -24,7 +24,9 @@ doc="$pkg/usr/share/doc/wikivibe-linux"
 install -d "$pkg/DEBIAN" "$app" "$doc" "$pkg/usr/bin" "$pkg/usr/share/applications" \
     "$pkg/usr/share/icons/hicolor/256x256/apps"
 install -m 644 "$root/linux/control" "$pkg/DEBIAN/control"
-install -m 644 "$root/linux/app.py" "$root/linux/client.py" "$root/linux/session.py" "$root/linux/i18n.py" "$app/"
+for module in app client session i18n dashboard usage speed speed_ui updates; do
+    install -m 644 "$root/linux/$module.py" "$app/"
+done
 install -m 755 "$work/$node_archive/bin/node" "$app/node"
 install -m 644 "$work/$node_archive/LICENSE" "$doc/copyright.node"
 install -m 644 "$root/LICENSE" "$doc/copyright"
@@ -35,6 +37,7 @@ install -m 644 "$icon" "$app/wikivibe.png"
 install -m 644 "$icon" "$pkg/usr/share/icons/hicolor/256x256/apps/dev.wikivibe.Desktop.png"
 cp -R "$root/Sources/Resources/AgentSetup" "$app/AgentSetup"
 version=$(awk '$1 == "Version:" { print $2; exit }' "$root/linux/control")
+printf '%s\n' "$version" > "$app/version"
 name="wikivibe-linux_${version}_amd64.deb"
 dpkg-deb --root-owner-group -Zxz -z3 --build "$pkg" "$out/$name"
 (cd "$out" && sha256sum "$name" > "$name.sha256")

@@ -47,3 +47,28 @@ with tempfile.TemporaryDirectory() as home:
     assert 'Engineering' in desktop.key.get_active_text()
     assert 'fixture-team' not in desktop.key.get_active_text()
     assert desktop.model_button.get_sensitive()
+
+    dashboard = desktop.dashboard
+    dashboard.get_parent().set_current_page(1)
+    dashboard.key.set_active_id('42')
+    dashboard.period.set_active_id('Custom dates')
+    dashboard.fields[0].set_text('invalid')
+    dashboard.run.clicked()
+    assert 'YYYY' in dashboard.notice.get_text() or 'ГГГГ' in dashboard.notice.get_text()
+    dashboard.theme.set_active_id('White')
+    dashboard.compact.set_active(True)
+    dashboard.columns.set_active_id('1')
+    dashboard.visible_cards['tokens'].set_active(False)
+    desktop.show_account()
+    assert not desktop.brand.get_visible()
+    assert not dashboard.values['tokens'].get_parent().get_parent().get_visible()
+    assert dashboard.grid.get_max_children_per_line() == 1
+    assert 'fixture-team' not in dashboard.path.read_text()
+    dashboard.render({'cost': 1.5, 'requests': 0}, 'start', 'end')
+    assert dashboard.values['cost'].get_text() == '$1.50'
+    assert dashboard.values['requests'].get_text() == '0'
+    assert dashboard.values['tokens'].get_text() == '—'
+    desktop.account.name = None
+    desktop.account.wallet = None
+    desktop.sync()
+    assert dashboard.values['cost'].get_text() == '—'

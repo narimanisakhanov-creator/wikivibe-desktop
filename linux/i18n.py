@@ -117,6 +117,50 @@ _RU = {
     "The WikiVibe balance could not be read.": "Не удалось получить баланс WikiVibe.",
 }
 
+_RU.update({
+    'Black': 'Чёрная', 'Gray': 'Серая', 'White': 'Белая', 'Theme': 'Тема',
+    'Statistics': 'Статистика', 'Appearance': 'Внешний вид', 'Model speed': 'Скорость моделей',
+    'Expenses': 'Расходы', 'Requests': 'Запросы', 'Tokens': 'Токены',
+    'Balance forecast': 'На сколько хватит баланса', 'Daily expenses': 'Расходы по дням',
+    'By model': 'По моделям', 'Today': 'Сегодня', '7 days': '7 дней', '30 days': '30 дней',
+    'Custom dates': 'Свой период', 'From': 'С', 'To': 'По', 'Show report': 'Показать отчёт',
+    'All keys': 'Все ключи', 'Compact widget': 'Компактный виджет', 'Report cards': 'Карточки отчёта',
+    'Maximum columns': 'Максимум колонок', 'Could not save settings.': 'Не удалось сохранить настройки.',
+    'Select a period and show the report.': 'Выберите период и нажмите «Показать отчёт».',
+    'Use YYYY-MM-DD, up to 366 days through today.': 'Введите даты ГГГГ-ММ-ДД, не более 366 дней до сегодняшнего дня включительно.',
+    'Loading report…': 'Загружаем отчёт…', '{days} days': '{days} дн.',
+    ' · Forecast is account-wide': ' · Прогноз по всему аккаунту',
+})
+_RU.update({
+    "The start date must not be after the end date.": "Начальная дата не может быть позже конечной.",
+    "The WikiVibe session changed. Refresh the report.": "Сессия WikiVibe изменилась. Обновите отчёт.",
+    "Show public model speed on hover": "Скорость моделей при наведении",
+    "Refresh catalog": "Обновить каталог",
+    "24-hour gateway averages, not your requests. Speed includes the wait for the first token (TTFT). Only selected models are checked every 5 minutes. No API key is used.": "Средние показатели шлюза за 24 часа, а не ваших запросов. Скорость учитывает время ожидания первого токена (TTFT). Раз в 5 минут проверяются только выбранные модели. API-ключ не используется.",
+    "Public model": "Модель из публичного каталога",
+    "Model speed": "Скорость модели",
+    "Could not save model speed settings. Changes apply only until restart.": "Не удалось сохранить настройки скорости моделей. Изменения действуют только до перезапуска.",
+    "Could not load the public model catalog.": "Не удалось загрузить публичный каталог моделей.",
+    "Updating model speed…": "Обновляем показатели скорости…",
+    "The public model catalog is empty.": "Публичный каталог моделей пуст.",
+    "Select models to show in the widget tooltip.": "Выберите модели для показа в подсказке виджета.",
+    "Not in catalog · uncheck to remove": "Нет в каталоге · снимите отметку, чтобы удалить",
+    "Update failed": "Ошибка обновления",
+    "Loading…": "Загружаем…",
+    "Stale": "Данные устарели",
+    "No samples": "Нет замеров",
+    "{tps} tok/s · TTFT {seconds} s": "{tps} ток/с · TTFT {seconds} с",
+    "Updates": "Обновления",
+    "Installed version unavailable.": "Не удалось определить установленную версию.",
+    "Installed: {version}": "Установлена версия {version}",
+    "View release on GitHub": "Открыть выпуск на GitHub",
+    "Check for updates": "Проверить обновления",
+    "Could not check for updates. Try again later.": "Не удалось проверить обновления. Попробуйте позже.",
+    "No Linux releases found.": "Выпусков для Linux пока нет.",
+    "WikiVibe is up to date.": "Установлена актуальная версия WikiVibe.",
+    "WikiVibe {version} is available for Linux.": "Доступна версия WikiVibe {version} для Linux.",
+    "Checking for updates...": "Проверяем обновления…"
+})
 _MESSAGES = _RU if system_language() == "ru" else {}
 
 
