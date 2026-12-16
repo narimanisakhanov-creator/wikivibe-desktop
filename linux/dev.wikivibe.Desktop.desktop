@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WikiVibe
+Comment=WikiVibe account and agent configuration
+Comment[ru]=Аккаунт WikiVibe и настройка агентов
+Exec=wikivibe-linux
+Icon=dev.wikivibe.Desktop
+Terminal=false
+Categories=Utility;
+StartupNotify=false
