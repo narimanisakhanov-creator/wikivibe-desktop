@@ -24,6 +24,8 @@ class Panel(Api):
         return Wallet(1, None, None, 'USD', '$')
 
     def panel(self, path, **kwargs):
+        if path.startswith('usage/'):
+            return {'total_requests': 17, 'total_actual_cost': 2.5}
         scope = parse_qs(urlsplit(path).query)['scope'][0]
         items = []
         if scope == 'team':
@@ -75,6 +77,13 @@ with tempfile.TemporaryDirectory() as home:
     desktop.edge_button.clicked()
     assert desktop.window.get_visible() and dashboard.get_parent().get_current_page() == 1
     dashboard.key.set_active_id('42')
+    while dashboard.pending or desktop.busy:
+        context.iteration(True)
+    assert dashboard.values['requests'].get_text() == '17'
+    desktop.poll()
+    while desktop.busy or dashboard.pending:
+        context.iteration(True)
+    assert dashboard.values['cost'].get_text() == '$2.50'
     dashboard.period.set_active_id('Custom dates')
     dashboard.fields[0].set_text('invalid')
     dashboard.run.clicked()

@@ -836,6 +836,7 @@ async function nativePaths(root, agent) {
     return withImagePaths(agent, [b ? jsonc : agent.rel]);
   }
   if (agent.id === 'codex') return withImagePaths(agent, [agent.rel, '.codex/wikivibe-models.json', '.codex/wikivibe.config.toml', IMAGE_MCP_SCRIPT, IMAGE_SKILL]);
+  if (agent.id === 'pi') return managedPaths(agent);
   if (agent.id !== 'omp') return withImagePaths(agent, [agent.rel]);
   const result = [];
   for (const name of ['models', 'config']) {
@@ -1018,6 +1019,25 @@ async function plans(root, agents, value, restore = false) {
             if (route) providerId = route[0];
           }
         }
+        if (agent.id === 'pi' && rel !== agent.rel) {
+          if (!current) continue;
+          const config = parseJSON(current.bytes);
+          if (rel.endsWith('/auth.json')) {
+            if (!Object.hasOwn(config, 'wikivibe')) continue;
+            if (config.wikivibe?.type !== 'api_key') fail(conflict(agent.label));
+            // Pi gives auth.json precedence over the key in models.json.
+            delete config.wikivibe;
+          } else {
+            if (config.defaultProvider !== 'wikivibe' || typeof config.defaultModel !== 'string') continue;
+            if (agentValue.models.some(m => m.id === config.defaultModel)) continue;
+            const suffix = config.defaultModel.split('/').at(-1);
+            const matches = agentValue.models.filter(m => m.id.split('/').at(-1) === suffix);
+            if (matches.length !== 1) fail(conflict(agent.label));
+            config.defaultModel = matches[0].id;
+          }
+          agentPlans.push({ agent, rel, target, current, backup, merge, allowlist: { owned: [] }, bytes: Buffer.from(json(config)) });
+          continue;
+        }
         const allowlist = managedAllowlist(agent, rel, providerId, current?.bytes, original, baseline, backup, agentPlans, agentValue.models);
         const bytes = Buffer.from(render(agent, rel, baseline, agentValue, root, merge, providerId, Boolean(priorImages), allowlist.obsolete));
         const backupDir = path.dirname(backupPath(root, target));
@@ -1073,6 +1093,7 @@ async function mutation(home, operation) {
 }
 
 function managedPaths(agent) {
+  if (agent.id === 'pi' && process.platform === 'linux') return [agent.rel, '.pi/agent/auth.json', '.pi/agent/settings.json'];
   if (agent.id === 'opencode') return withImagePaths(agent, [agent.rel, '.config/opencode/opencode.jsonc']);
   if (agent.id === 'omp') return ['.omp/agent/models.yml', '.omp/agent/models.yaml', '.omp/agent/config.yml', '.omp/agent/config.yaml'];
   if (agent.id === 'codex') return withImagePaths(agent, [agent.rel, '.codex/wikivibe-models.json', '.codex/wikivibe.config.toml', IMAGE_MCP_SCRIPT, IMAGE_SKILL]);

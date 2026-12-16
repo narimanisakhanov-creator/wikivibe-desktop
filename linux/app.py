@@ -387,7 +387,7 @@ class Desktop(Gtk.Application):
 
     def reload(self, quiet=False):
         work = self.account.refresh_view if self.account.current else self.account.restore
-        self.start(work, tr("Refreshing account..."), quiet=quiet)
+        self.start(work, tr("Refreshing account..."), done=self.dashboard.schedule, quiet=quiet)
 
     def poll(self):
         if not self.busy and not self.confirmation_open and self.account.current:
