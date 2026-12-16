@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from app import Desktop, GLib
+from app import Desktop, GLib, Gdk
 from client import Api, Session, Wallet
 
 
@@ -47,3 +47,66 @@ with tempfile.TemporaryDirectory() as home:
     assert 'Engineering' in desktop.key.get_active_text()
     assert 'fixture-team' not in desktop.key.get_active_text()
     assert desktop.model_button.get_sensitive()
+
+    dashboard = desktop.dashboard
+    from i18n import preference
+    for code in ('ru', 'en', 'zh', 'auto'):
+        dashboard.language.set_active_id(code)
+        assert preference(desktop.home) == code
+    dashboard.get_parent().set_current_page(1)
+    def pointer(kind, x):
+        event = Gdk.Event.new(kind)
+        event.x_root, event.y_root = x, 80
+        if kind == Gdk.EventType.MOTION_NOTIFY:
+            event.state = Gdk.ModifierType.BUTTON1_MASK
+        else:
+            event.button = 1
+        assert desktop.edge_button.emit('event', event)
+
+    if not desktop.wayland:
+        left, top = desktop.edge.get_position()
+        pointer(Gdk.EventType.BUTTON_PRESS, 150)
+        pointer(Gdk.EventType.MOTION_NOTIFY, 50)
+        pointer(Gdk.EventType.BUTTON_RELEASE, 50)
+        assert desktop.window.get_visible() and desktop.edge_position == (left - 100, top)
+    pointer(Gdk.EventType.BUTTON_PRESS, 50)
+    pointer(Gdk.EventType.BUTTON_RELEASE, 50)
+    assert not desktop.window.get_visible() and desktop.edge.get_visible()
+    desktop.edge_button.clicked()
+    assert desktop.window.get_visible() and dashboard.get_parent().get_current_page() == 1
+    dashboard.key.set_active_id('42')
+    dashboard.period.set_active_id('Custom dates')
+    dashboard.fields[0].set_text('invalid')
+    dashboard.run.clicked()
+    assert 'YYYY' in dashboard.notice.get_text() or 'ГГГГ' in dashboard.notice.get_text()
+    def luminance(rgb):
+        def linear(c):
+            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        return sum(linear(c) * w for c, w in zip((rgb.red, rgb.green, rgb.blue), (0.2126, 0.7152, 0.0722)))
+
+    for theme in ('Gray', 'Black', 'White'):
+        dashboard.theme.set_active_id(theme)
+        for text, surface in [(desktop.balance, desktop.window), (desktop.edge_value, desktop.edge_button),
+                              (dashboard.run.get_child(), dashboard.run), (dashboard.fields[0], dashboard.fields[0])]:
+            fg = text.get_style_context()
+            bg = surface.get_style_context()
+            color = fg.get_color(fg.get_state())
+            fill = bg.get_property('background-color', bg.get_state())
+            dark, light = sorted((luminance(color), luminance(fill)))
+            assert fill.alpha == 1 and (light + .05) / (dark + .05) >= 4.5, (theme, text, color, fill)
+    dashboard.compact.set_active(True)
+    dashboard.columns.set_active_id('1')
+    dashboard.visible_cards['tokens'].set_active(False)
+    desktop.show_account()
+    assert not desktop.brand.get_visible()
+    assert not dashboard.values['tokens'].get_parent().get_parent().get_visible()
+    assert dashboard.grid.get_max_children_per_line() == 1
+    assert 'fixture-team' not in dashboard.path.read_text()
+    dashboard.render({'cost': 1.5, 'requests': 0}, 'start', 'end')
+    assert dashboard.values['cost'].get_text() == '$1.50'
+    assert dashboard.values['requests'].get_text() == '0'
+    assert dashboard.values['tokens'].get_text() == '—'
+    desktop.account.name = None
+    desktop.account.wallet = None
+    desktop.sync()
+    assert dashboard.values['cost'].get_text() == '—'

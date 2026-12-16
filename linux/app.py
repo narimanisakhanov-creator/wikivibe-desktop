@@ -13,6 +13,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 from client import AGENTS, GATEWAYS, Api, ClientError, agent_error, run_agent, sign_in
 from i18n import tr
 from session import AccountSession, SecretStore
+from dashboard import Dashboard
+from speed_ui import SpeedPanel
+import updates
 
 RESOURCES = Path(__file__).resolve().parent
 CSS = b"""
@@ -75,8 +78,8 @@ class Desktop(Gtk.Application):
         style.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_screen(screen, style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         Gtk.Window.set_default_icon_from_file(str(RESOURCES / "wikivibe.png"))
-        self.build_account()
         self.build_edge(screen)
+        self.build_account()
         self.sync()
         self.start(self.account.restore, tr("Restoring session..."))
         GLib.timeout_add_seconds(120, self.poll)
@@ -96,7 +99,8 @@ class Desktop(Gtk.Application):
         self.edge.set_focus_on_map(False)
         content = row()
         content.add(Gtk.Image.new_from_pixbuf(self.logo(20)))
-        content.add(label("WikiVibe", css="brand"))
+        self.brand = label("WikiVibe", css="brand")
+        content.add(self.brand)
         self.edge_value = label("", align=1, css="value")
         self.edge_value.set_width_chars(13)
         self.edge_value.set_max_width_chars(13)
@@ -107,8 +111,23 @@ class Desktop(Gtk.Application):
         button.get_accessible().set_name(tooltip)
         button.set_focus_on_click(False)
         button.add(content)
-        button.connect("clicked", self.show_account)
+        button.connect("clicked", self.toggle_account)
         self.edge.add(button)
+        self.edge_button = button
+        self.edge_press = None
+        self.edge_dragging = False
+        self.edge_position = None
+        button.add_events(Gdk.EventMask.BUTTON1_MOTION_MASK)
+        button.connect('event', self.edge_event)
+        self.wayland = 'Wayland' in type(screen.get_display()).__name__
+        if self.wayland:
+            # Wayland does not allow clients to position normal windows globally.
+            self.edge.set_decorated(True)
+            self.edge.set_skip_taskbar_hint(False)
+            self.edge.set_accept_focus(True)
+            self.edge.connect('delete-event', self.close_widget)
+            self.edge.show_all()
+            return
         self.edge.connect("size-allocate", self.place_edge)
         screen.connect("monitors-changed", self.place_edge)
         screen.connect("size-changed", self.place_edge)
@@ -120,19 +139,49 @@ class Desktop(Gtk.Application):
         from gi.repository import GdkPixbuf
         return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(RESOURCES / "wikivibe.png"), size, size, True)
 
+    def edge_event(self, button, event):
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.get_button()[1] == 1:
+            self.edge_press = (int(event.x_root), int(event.y_root), *self.edge.get_position())
+            self.edge_dragging = False
+            return True
+        if self.edge_press is None:
+            return False
+        if event.type == Gdk.EventType.BUTTON_RELEASE and event.get_button()[1] == 1:
+            self.edge_press = None
+            if not self.edge_dragging:
+                button.clicked()
+            return True
+        if event.type != Gdk.EventType.MOTION_NOTIFY or not event.state & Gdk.ModifierType.BUTTON1_MASK:
+            return False
+        x, y, left, top = self.edge_press
+        px, py = int(event.x_root), int(event.y_root)
+        if not self.edge_dragging and not button.drag_check_threshold(x, y, px, py):
+            return True
+        self.edge_dragging = True
+        if self.wayland:
+            self.edge_press = None
+            self.edge.begin_move_drag(1, px, py, event.time)
+        else:
+            self.edge_position = (left + px - x, top + py - y)
+            self.place_edge()
+        return True
+
     def place_edge(self, *_args):
         display = self.edge.get_display()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        monitor = (display.get_monitor_at_point(*self.edge_position) if self.edge_position else
+                   display.get_primary_monitor() or display.get_monitor(0))
         if monitor is None:
             return
         work = monitor.get_workarea()
-        width, _height = self.edge.get_size()
-        self.edge.move(work.x + max(0, work.width - width - 12), work.y + 12)
+        width, height = self.edge.get_size()
+        x, y = self.edge_position or (work.x + work.width - width - 12, work.y + 12)
+        self.edge.move(max(work.x, min(x, work.x + work.width - width)),
+                       max(work.y, min(y, work.y + work.height - height)))
 
     def build_account(self):
         self.window = Gtk.ApplicationWindow(application=self, title="WikiVibe")
         self.window.get_style_context().add_class("account")
-        self.window.set_default_size(610, 535)
+        self.window.set_default_size(780, 640)
         self.window.connect("delete-event", lambda window, _event: window.hide_on_delete())
         self.account_keys = Gtk.EventControllerKey.new(self.window)
         self.account_keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -146,7 +195,17 @@ class Desktop(Gtk.Application):
         self.window.set_titlebar(header)
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
-        self.window.add(body)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.window.add(outer)
+        pages = Gtk.Notebook(scrollable=True)
+        outer.pack_start(pages, True, True, 0)
+        pages.append_page(body, label(tr('Account')))
+        self.dashboard = Dashboard(self)
+        pages.append_page(self.dashboard, label(tr('Statistics')))
+        speeds = SpeedPanel(self.home, lambda text: self.edge_button.set_tooltip_text(text or tr('Open WikiVibe account')))
+        pages.append_page(speeds, label(tr('Model speed')))
+        pages.append_page(self.dashboard.settings, label(tr('Appearance')))
+        updates.install(self, header)
         account_row = row()
         self.name = label(tr("Signed out"), css="name")
         self.name.set_ellipsize(Pango.EllipsizeMode.END)
@@ -209,7 +268,15 @@ class Desktop(Gtk.Application):
         self.status = label()
         self.status.set_line_wrap(True)
         self.status.set_max_width_chars(70)
-        body.pack_start(self.status, False, False, 0)
+        outer.pack_start(self.status, False, False, 0)
+
+    def toggle_account(self, _button):
+        native = self.window.get_window()
+        if self.window.get_visible() and native and not (native.get_state() & Gdk.WindowState.ICONIFIED):
+            self.window.hide()
+        else:
+            self.window.deiconify()
+            self.show_account()
 
     def show_account(self, *_args):
         self.window.show_all()
@@ -219,6 +286,10 @@ class Desktop(Gtk.Application):
         if keyval != Gdk.KEY_Escape:
             return False
         self.window.hide()
+        return True
+
+    def close_widget(self, *_):
+        self.quit_desktop()
         return True
 
     def quit_desktop(self):
@@ -277,8 +348,10 @@ class Desktop(Gtk.Application):
             self.balance.set_text(tr("Balance unavailable"))
             self.extra.set_text("")
             self.edge_value.set_text(tr("Unavailable") if self.account.current else tr("Signed out"))
-        if account is None and self.keys:
-            self.fill_keys([])
+        if account is None:
+            self.dashboard.clear()
+            if self.keys:
+                self.fill_keys([])
         self.sync_controls()
 
     def selected_key(self):
@@ -297,6 +370,7 @@ class Desktop(Gtk.Application):
         self.quit_button.set_sensitive(ready or self.cancel is not None)
         self.refresh_button.set_sensitive(ready)
         self.load_keys.set_sensitive(ready and self.account.name is not None)
+        self.dashboard.set_sensitive(ready and self.account.name is not None)
         self.key.set_sensitive(ready and bool(self.keys))
         self.gateway.set_sensitive(ready)
         for check in self.agent_checks.values():
@@ -345,6 +419,7 @@ class Desktop(Gtk.Application):
         self.sync_controls()
 
     def fill_keys(self, keys):
+        self.dashboard.fill_keys(keys)
         self.key.remove_all()
         self.keys = keys
         for key in keys:

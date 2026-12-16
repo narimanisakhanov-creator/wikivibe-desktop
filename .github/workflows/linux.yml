@@ -31,38 +31,108 @@ jobs:
           persist-credentials: false
       - name: Test OAuth and session lifecycle
         run: python3 -B -m unittest discover -s linux -p 'test_*.py'
-      - name: Build amd64 package
-        run: sh linux/build-deb.sh
-      - name: Verify package and run shared adapter regressions with bundled Node
-        run: |
-          cd build/linux
-          sha256sum -c ./*.deb.sha256
-          dpkg-deb -x ./*.deb extracted
-          cd ../..
-          build/linux/extracted/usr/lib/wikivibe-linux/node --test Tests/NativeAgentModels.test.mjs
-      - name: Launch packaged GTK widget under X11
+      - name: Build amd64 Debian package and AppImage
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-secret-1 dbus-x11 xvfb xauth xdotool
-          xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
-          /usr/bin/python3 -B build/linux/extracted/usr/lib/wikivibe-linux/app.py &
-          app=$!
-          trap 'kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true' EXIT
-          timeout 12 xdotool search --sync --pid "$app" --onlyvisible --name '^WikiVibe Widget$'
-          SMOKE
-          cd build/linux/extracted/usr/lib/wikivibe-linux
-          LANGUAGE=ru xvfb-run -a dbus-run-session -- timeout 20 /usr/bin/python3 -B - < "$GITHUB_WORKSPACE/linux/smoke_keys.py"
+          sudo apt-get install -y --no-install-recommends squashfs-tools
+          sh linux/build-deb.sh
+          (cd build/linux && sha256sum -c ./*.deb.sha256)
+          sh linux/build-appimage.sh build/linux/*.deb
+      - name: Verify AppImage and run shared adapter regressions with bundled Node
+        run: |
+          cd build/linux
+          sha256sum -c ./*.AppImage.sha256
+          ./*.AppImage --appimage-extract > /dev/null
+          cd ../..
+          build/linux/squashfs-root/usr/lib/wikivibe-linux/node --test Tests/NativeAgentModels.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: WikiVibe-Linux-amd64
+          compression-level: 0
           path: |
             build/linux/*.deb
             build/linux/*.deb.sha256
+            build/linux/*.AppImage
+            build/linux/*.AppImage.sha256
           if-no-files-found: error
+
+  verify:
+    name: Verify on ${{ matrix.distro }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Debian 13
+            image: debian:13-slim
+          - distro: Ubuntu 24.04
+            image: ubuntu:24.04
+          - distro: Linux Mint 22
+            image: linuxmintd/mint22-amd64@sha256:34ff53d1dca48a73486c3051425306421278225ae02b6d5066a3c940183cae1f
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: linux
+      - uses: actions/download-artifact@v5
+        with:
+          name: WikiVibe-Linux-amd64
+          path: build/linux
+      - name: Install and smoke-test both formats on X11 and headless Weston
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          (cd build/linux && sha256sum -c ./*.deb.sha256 ./*.AppImage.sha256)
+          chmod +x build/linux/*.AppImage
+          docker run --rm -i --init --user root --entrypoint bash -w /tmp -e DEBIAN_FRONTEND=noninteractive \
+            -v "$PWD/build/linux:/packages:ro" -v "$PWD/linux/smoke_keys.py:/smoke_keys.py:ro" \
+            "$IMAGE" -eu <<'VERIFY'
+          apt-get update -qq </dev/null
+          apt-get install -y --no-install-recommends /packages/*.deb dbus-daemon dbus-x11 \
+            xvfb xauth xdotool weston fonts-dejavu-core </dev/null
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          export WAYLAND_DISPLAY=wayland-ci
+          weston --no-config --backend=headless-backend.so --idle-time=0 --socket="$WAYLAND_DISPLAY" &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+            kill -0 "$compositor"
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+
+          smoke() {
+            local folder=$1
+            shift
+            # Each launcher gets its own display; extract-and-run forks the GTK process.
+            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- bash -eu -s -- "$@" <<'X11'
+          setsid "$@" &
+          app=$!
+          trap 'kill -- "-$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true' EXIT
+          timeout 15 xdotool search --sync --onlyvisible --name '^WikiVibe Widget$'
+          X11
+            # Import from the packaged directory, not the checkout containing the fixture.
+            (
+              cd "$folder"
+              ./node --version
+              LANGUAGE=ru GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 20 /usr/bin/python3 -B - < /smoke_keys.py
+              GDK_BACKEND=wayland dbus-run-session -- timeout 20 /usr/bin/python3 -B - < /smoke_keys.py
+            )
+          }
+          smoke /usr/lib/wikivibe-linux wikivibe-linux
+          # Leave only system dependencies so an absolute /usr/lib launcher cannot pass.
+          dpkg --remove wikivibe-linux
+          /packages/*.AppImage --appimage-extract > /dev/null
+          smoke squashfs-root/usr/lib/wikivibe-linux /packages/*.AppImage --appimage-extract-and-run
+          VERIFY
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.actor == 'AlexMi64' && github.triggering_actor == 'AlexMi64'
-    needs: package
+    needs: [package, verify]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -70,14 +140,14 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           name: WikiVibe-Linux-amd64
-      - name: Publish verified Debian package
+      - name: Publish verified Debian package and AppImage
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c ./*.deb.sha256
+          sha256sum -c ./*.deb.sha256 ./*.AppImage.sha256
           version=$(dpkg-deb -f ./*.deb Version)
           gh release create "linux-v${version/~/-}" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "WikiVibe Linux ${version/~/-}" \
-            --notes "Debian 13, amd64, Xfce/X11. https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/linux/README.md" \
-            ./*.deb ./*.deb.sha256
+            --notes "amd64 .deb and AppImage (system Python 3 and GTK 3 required). Installation: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/linux/README.md" \
+            ./*.deb ./*.deb.sha256 ./*.AppImage ./*.AppImage.sha256
