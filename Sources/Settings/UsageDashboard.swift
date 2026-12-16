@@ -1,6 +1,39 @@
 import Charts
 import SwiftUI
 
+// A settings window can be ordered out without removing its SwiftUI hierarchy.
+final class ReportVisibilityView: NSView {
+    var visibilityChanged: (Bool) -> Void = { _ in }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(updateVisibility),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        updateVisibility()
+    }
+
+    @objc private func updateVisibility() {
+        let visible = window?.occlusionState.contains(.visible) == true
+        DispatchQueue.main.async { [weak self] in self?.visibilityChanged(visible) }
+    }
+}
+
+private struct ReportVisibility: NSViewRepresentable {
+    @Binding var visible: Bool
+
+    func makeNSView(context: Context) -> ReportVisibilityView {
+        let view = ReportVisibilityView()
+        view.visibilityChanged = { visible = $0 }
+        return view
+    }
+
+    func updateNSView(_ view: ReportVisibilityView, context: Context) {}
+}
+
 private struct UsageQuery: Equatable {
     let period: UsagePeriod
     let cards: Set<AccountWindowLayout.Card>
@@ -31,7 +64,9 @@ struct UsageDashboard<Panel: View>: View {
     @State private var start = Calendar.current.date(byAdding: .day, value: -6, to: Date())!
     @State private var end = Date()
     @State private var revision = 0
+    @State private var visible = false
     @State private var report: UsageReport?
+    @State private var displayedPeriod: UsagePeriod?
 
     private var period: UsagePeriod {
         switch preset {
@@ -60,6 +95,15 @@ struct UsageDashboard<Panel: View>: View {
             }
         }
         .task(id: query) { await load(query) }
+        .background(ReportVisibility(visible: $visible))
+        .task(id: visible) {
+            guard visible else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                guard !Task.isCancelled else { return }
+                revision += 1
+            }
+        }
     }
 
     private var periodPicker: some View {
@@ -87,7 +131,7 @@ struct UsageDashboard<Panel: View>: View {
     }
 
     private func load(_ query: UsageQuery) async {
-        report = nil
+        if displayedPeriod != query.period { report = nil }
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         let range = query.period
         let week = UsagePeriod.previousWeek()
@@ -100,6 +144,7 @@ struct UsageDashboard<Panel: View>: View {
                                        models: models?.sorted { $0.actualCost > $1.actualCost },
                                        previousWeek: baseline?.actualCost)
         guard !Task.isCancelled else { return }
+        displayedPeriod = query.period
         report = result
     }
 }

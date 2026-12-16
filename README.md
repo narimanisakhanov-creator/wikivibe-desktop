@@ -6,6 +6,8 @@
 
 ## Русский
 
+Открытая вкладка «Статистика» обновляется каждые 60 секунд. Если сменить вкладку или скрыть окно, автообновление отчёта приостанавливается.
+
 WikiVibe — приложение для macOS с виджетом у края экрана и меню в строке состояния.
 
 **Вход в аккаунт и баланс реализованы.** Приложение входит в аккаунт WikiVibe через системный браузер (Authorization Code + PKCE S256) и хранит сессию в связке ключей macOS. Баланс читается с сервера — обычный, бонусный и замороженный — и обновляется сам. Приложение не показывает вымышленные суммы, не подменяет отсутствие данных нулём и не выдаёт открытие сайта за успешный вход.
@@ -178,6 +180,8 @@ make test TEST_FLAGS='-only-testing:WikiVibeTests/NotchEdgeTests -only-testing:W
 Значок WikiVibe взят из локального изображения размером 256×256. Более крупные размеры иконки получены масштабированием, а не из оригинала высокого разрешения. Для публичного распространения бинарной сборки ещё нужны подтверждённые права на бренд и подходящий графический исходник.
 
 ## English
+
+Statistics refreshes every 60 seconds while visible. Switching tabs or hiding the window pauses report updates.
 
 WikiVibe is a macOS app with a screen-edge widget and a menu-bar entry.
 
@@ -352,6 +356,8 @@ The WikiVibe icon came from a 256×256 local reference image. Larger app-icon si
 ## 简体中文
 
 [Linux 安装和更新（.deb 和 AppImage，X11 和 Wayland）](linux/README.md)
+
+“统计”标签页可见时每 60 秒自动刷新。切换标签页或隐藏窗口会暂停报告刷新。
 
 WikiVibe 是一款 macOS 应用，提供屏幕边缘小组件和菜单栏入口。
 
