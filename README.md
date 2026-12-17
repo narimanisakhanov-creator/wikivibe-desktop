@@ -544,6 +544,6 @@ WikiVibe 图标来自一张 256×256 的本地参考图。较大尺寸是放大�
 
 ## Разработка и контракты WikiVibe
 
-[Правила для разработчиков и ИИ](AGENTS.md) · [Контракт проекта](specs/README.md) · [Общий порядок работы WikiVibe](https://github.com/wikivibe-dev/.github/blob/main/CONTRIBUTING.md)
+[Правила для разработчиков и ИИ](CONTRIBUTING.md) · [Контракт проекта](specs/README.md) · [Общий порядок работы WikiVibe](https://github.com/wikivibe-dev/.github/blob/main/CONTRIBUTING.md)
 
 Используйте разделы «Сборка и запуск» и «Проверки» в README. Подпись релиза и доступ к рабочему API не нужны для изменения локальной документации.
