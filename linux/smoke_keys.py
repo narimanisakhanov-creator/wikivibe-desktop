@@ -83,11 +83,13 @@ with tempfile.TemporaryDirectory() as home:
     desktop.hover.set_speed('Test model · 12 TPS')
     desktop.hover._show()
     # Wait for the compositor to configure and draw the popup before dismissal.
-    drawn = []
-    desktop.hover.card.connect('draw', lambda *_: drawn.append(True))
+    clock = desktop.hover.card.get_frame_clock()
+    frames = []
+    handler = clock.connect('after-paint', lambda *_: frames.append(True))
     desktop.hover.card.queue_draw()
-    while not drawn:
+    while not frames:
         context.iteration(True)
+    clock.disconnect(handler)
     assert desktop.hover.card.get_mapped()
     desktop.hover._hide()
     assert not desktop.hover.card.get_visible()
