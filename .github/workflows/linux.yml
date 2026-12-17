@@ -89,6 +89,11 @@ jobs:
           docker run --rm -i --init --user root --entrypoint bash -w /tmp -e DEBIAN_FRONTEND=noninteractive \
             -v "$PWD/build/linux:/packages:ro" -v "$PWD/linux/smoke_keys.py:/smoke_keys.py:ro" \
             "$IMAGE" -eu <<'VERIFY'
+          # Ubuntu's security mirror can briefly reference removed packages.
+          ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [ -f "$ubuntu_sources" ] && grep -q '^ID=ubuntu$' /etc/os-release; then
+            sed -i 's|http://security.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' "$ubuntu_sources"
+          fi
           apt-get update -qq </dev/null
           apt-get install -y --no-install-recommends /packages/*.deb dbus-daemon dbus-x11 \
             xvfb xauth xdotool weston fonts-dejavu-core </dev/null
@@ -145,9 +150,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c ./*.deb.sha256 ./*.AppImage.sha256
-          version=$(dpkg-deb -f ./*.deb Version)
-          gh release create "linux-v${version/~/-}" --repo "$GITHUB_REPOSITORY" \
+          # GitHub replaces '~' in asset names. Publish matching checksum filenames.
+          mkdir normalized
+          for file in ./*.deb ./*.AppImage; do
+            name=$(basename "$file" | tr '~' '.')
+            cp "$file" "normalized/$name"
+            (cd normalized && sha256sum "$name" > "$name.sha256")
+          done
+          cd normalized
+          version=$(dpkg-deb -f ./*.deb Version | tr '~' '-')
+          gh release create "linux-v$version" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "WikiVibe Linux ${version/~/-}" \
+            --title "WikiVibe Linux $version" \
             --notes "amd64 .deb and AppImage (system Python 3 and GTK 3 required). Installation: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/linux/README.md" \
             ./*.deb ./*.deb.sha256 ./*.AppImage ./*.AppImage.sha256
