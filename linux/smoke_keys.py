@@ -78,6 +78,19 @@ with tempfile.TemporaryDirectory() as home:
         context.iteration(True)
     smoke_update_button(desktop, context, image)
     assert desktop.load_keys.get_sensitive(), desktop.status.get_text()
+    assert desktop.install_button.get_sensitive()
+    assert desktop.edge.get_visible()
+    desktop.hover.set_speed('Test model · 12 TPS')
+    desktop.hover._show()
+    # Wait for the compositor to configure and draw the popup before dismissal.
+    drawn = []
+    desktop.hover.card.connect('draw', lambda *_: drawn.append(True))
+    desktop.hover.card.queue_draw()
+    while not drawn:
+        context.iteration(True)
+    assert desktop.hover.card.get_mapped()
+    desktop.hover._hide()
+    assert not desktop.hover.card.get_visible()
     desktop.load_keys.clicked()
     while desktop.busy:
         context.iteration(True)
