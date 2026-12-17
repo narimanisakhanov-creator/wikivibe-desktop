@@ -346,6 +346,8 @@ class Desktop(Gtk.Application):
                 self.status.set_text("")
             if done is not None:
                 done(result)
+        if not self.busy:
+            self.hover.sync()
         return False
 
     def sync(self):
@@ -365,8 +367,6 @@ class Desktop(Gtk.Application):
             self.balance.set_text(tr("Balance unavailable"))
             self.extra.set_text("")
             self.edge_value.set_text(tr("Unavailable") if self.account.current else tr("Signed out"))
-        # Let the completed operation's callback start its next step first.
-        GLib.idle_add(self.hover.sync)
         if account is None:
             self.dashboard.clear()
             if self.keys:
