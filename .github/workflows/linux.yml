@@ -91,78 +91,7 @@ jobs:
             "$IMAGE" -eu <<'VERIFY'
           # Ubuntu's security mirror can briefly reference removed packages.
           ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
-          if [ -f "$ubuntu_sources" ] && grep -q '^ID=ubuntu
-          apt-get update -qq </dev/null
-          apt-get install -y --no-install-recommends /packages/*.deb dbus-daemon dbus-x11 \
-            xvfb xauth xdotool weston fonts-dejavu-core </dev/null
-          XDG_RUNTIME_DIR=$(mktemp -d)
-          export XDG_RUNTIME_DIR
-          export WAYLAND_DISPLAY=wayland-ci
-          weston --no-config --backend=headless-backend.so --idle-time=0 --socket="$WAYLAND_DISPLAY" &
-          compositor=$!
-          trap 'kill "$compositor" 2>/dev/null || true' EXIT
-          for i in {1..100}; do
-            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
-            kill -0 "$compositor"
-            sleep 0.1
-          done
-          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
-
-          smoke() {
-            local folder=$1
-            shift
-            # Each launcher gets its own display; extract-and-run forks the GTK process.
-            GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- bash -eu -s -- "$@" <<'X11'
-          setsid "$@" &
-          app=$!
-          trap 'kill -- "-$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true' EXIT
-          timeout 15 xdotool search --sync --onlyvisible --name '^WikiVibe Widget$'
-          X11
-            # Import from the packaged directory, not the checkout containing the fixture.
-            (
-              cd "$folder"
-              ./node --version
-              LANGUAGE=ru GDK_BACKEND=x11 xvfb-run -a dbus-run-session -- timeout 20 /usr/bin/python3 -B - < /smoke_keys.py
-              GDK_BACKEND=wayland dbus-run-session -- timeout 20 /usr/bin/python3 -B - < /smoke_keys.py
-            )
-          }
-          smoke /usr/lib/wikivibe-linux wikivibe-linux
-          # Leave only system dependencies so an absolute /usr/lib launcher cannot pass.
-          dpkg --remove wikivibe-linux
-          /packages/*.AppImage --appimage-extract > /dev/null
-          smoke squashfs-root/usr/lib/wikivibe-linux /packages/*.AppImage --appimage-extract-and-run
-          VERIFY
-
-  publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' && github.actor == 'AlexMi64' && github.triggering_actor == 'AlexMi64'
-    needs: [package, verify]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v5
-        with:
-          name: WikiVibe-Linux-amd64
-      - name: Publish verified Debian package and AppImage
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum -c ./*.deb.sha256 ./*.AppImage.sha256
-          # GitHub replaces '~' in asset names. Publish matching checksum filenames.
-          mkdir normalized
-          for file in ./*.deb ./*.AppImage; do
-            name=$(basename "$file" | tr '~' '.')
-            cp "$file" "normalized/$name"
-            (cd normalized && sha256sum "$name" > "$name.sha256")
-          done
-          cd normalized
-          version=$(dpkg-deb -f ./*.deb Version | tr '~' '-')
-          gh release create "linux-v$version" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "WikiVibe Linux $version" \
-            --notes "amd64 .deb and AppImage (system Python 3 and GTK 3 required). Installation: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/linux/README.md" \
-            ./*.deb ./*.deb.sha256 ./*.AppImage ./*.AppImage.sha256
- /etc/os-release; then
+          if [ -f "$ubuntu_sources" ] && grep -q '^ID=ubuntu$' /etc/os-release; then
             sed -i 's|http://security.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' "$ubuntu_sources"
           fi
           apt-get update -qq </dev/null
