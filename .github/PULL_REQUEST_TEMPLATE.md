@@ -1,6 +1,6 @@
 ## Проблема или цель
 
-<!-- [Порядок работы](https://github.com/wikivibe-dev/.github/blob/main/CONTRIBUTING.md). Метку модуля указывайте в карточке Flow. -->
+<!-- [Порядок работы](https://github.com/wikivibe-dev/.github/blob/main/CONTRIBUTING.md) -->
 
 <!-- Ключ Flow текстом. Если ключ запросили, укажите это в черновике. При необходимости добавьте публичный issue или спецификацию. Внутренние ссылки и данные оставьте в Flow. -->
 
