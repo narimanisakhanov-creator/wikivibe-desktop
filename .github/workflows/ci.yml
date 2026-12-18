@@ -20,12 +20,35 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # Keep the required status even when this PR has no macOS inputs.
+      - name: Check macOS inputs
+        if: github.event_name == 'pull_request'
+        id: changes
+        shell: bash
+        run: |
+          paths="$RUNNER_TEMP/desktop-paths"
+          if git rev-parse --verify -q HEAD^1 >/dev/null &&
+             git diff --no-renames --name-only -z HEAD^1 HEAD > "$paths" &&
+             [[ -s "$paths" ]] &&
+             git diff --no-renames --quiet HEAD^1 HEAD -- . \
+               ':(exclude,top,glob)*.md' ':(exclude,glob).github/**/*.md' \
+               ':(exclude,glob)docs/**/*.md' ':(exclude,glob)specs/**/*.md' ':(exclude,glob)Sources/Vendor/**/README.md' \
+               ':(exclude,glob)linux/**' ':(exclude).github/workflows/linux.yml'; then
+            echo "Only documentation or Linux files changed. No macOS build needed." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip_macos=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v7
+        if: steps.changes.outputs.skip_macos != 'true'
         with:
           node-version: '22'
       - name: Install XcodeGen
+        if: steps.changes.outputs.skip_macos != 'true'
         run: brew install xcodegen
       # Full suite: the release workflow only runs the narrow publication
       # checks, so this is the only place a source change is tested broadly.
       - name: Build and test
+        if: steps.changes.outputs.skip_macos != 'true'
         run: make test

@@ -8,7 +8,7 @@ on:
       - 'Sources/Resources/AgentSetup/**'
       - 'Sources/Assets.xcassets/glyph-wikivibe.imageset/wikivibe.png'
       - 'Tests/NativeAgentModels.test.mjs'
-      - '.github/workflows/linux.yml'
+      - '!linux/README.md'
   pull_request:
     paths: *linux_paths
   workflow_dispatch:
@@ -17,6 +17,10 @@ on:
         description: Publish a Linux pre-release from main (repository owner only)
         type: boolean
         default: false
+
+concurrency:
+  group: desktop-linux-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
