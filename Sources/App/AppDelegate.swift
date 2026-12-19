@@ -10,12 +10,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var menuConfiguration: (language: AppLanguage, hidden: Bool)?
     private var fleet: NotchFleet?
     private var preferences: Preferences?
-    private var accountWindow: NSWindow?
-    private var statusItem: NSStatusItem?
+    private(set) var accountWindow: NSWindow?
+    private(set) var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
     /// Owns the account session. Created on launch so the stored session is
     /// restored before the window first draws.
-    private let auth = WikiVibeAuthCoordinator()
+    private let auth: WikiVibeAuthCoordinator
+
+    override convenience init() {
+        self.init(auth: WikiVibeAuthCoordinator())
+    }
+
+    init(auth: WikiVibeAuthCoordinator) {
+        self.auth = auth
+        super.init()
+    }
+
     private let performance = WikiVibePerformanceStore()
     private let updater = Updater()
     private let monthRange = HoverRange()
@@ -29,18 +39,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !Runtime.isUnderTest else { return }
 
-        let preferences = Preferences()
+        startInterface(preferences: Preferences())
+        performance.start()
+        updater.start()
+        Task { await auth.restore() }
+    }
+
+    @discardableResult
+    func startInterface(preferences: Preferences) -> NotchFleet {
         self.preferences = preferences
         NSApp.setActivationPolicy(preferences.informer.openAtLaunch ? .regular : .accessory)
         let fleet = NotchFleet(scope: preferences.notchScope, edge: preferences.notchEdge)
         self.fleet = fleet
-        fleet.onOpenSettings = { [weak self] in self?.toggleAccountWindow() }
+        let showWindow: () -> Void = { [weak self] in self?.openSettings() }
+        fleet.onOpenSettings = showWindow
         fleet.onUpdateChoice = { [weak self] choice in self?.updater.respond(choice) }
         fleet.onTopUp = { [weak self] in self?.openTopUp() }
-        // The notch has nothing to poll: this app reads the account, not usage.
-        // Widget clicks toggle the account window instead of polling usage.
-        fleet.onRefresh = { [weak self] in self?.toggleAccountWindow() }
-        fleet.onRefreshProvider = { [weak self] _ in self?.toggleAccountWindow() }
+        fleet.onRefresh = showWindow
+        fleet.onRefreshProvider = { _ in showWindow() }
         fleet.onReposition = { [weak preferences] offset in
             guard let preferences else { return }
             preferences.setOffset(offset, for: preferences.notchEdge)
@@ -97,13 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 DispatchQueue.main.async { self?.updateLocalizedSurface() }
             }
             .store(in: &cancellables)
-        performance.start()
         fleet.show()
-        updater.start()
-        // A stored session is picked up before the window can ask, so the
-        // account row never briefly claims the user is signed out.
-        Task { await auth.restore() }
         if preferences.informer.openAtLaunch { openSettings() }
+        return fleet
     }
 
     private func updateLocalizedSurface() {
@@ -270,14 +282,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         updater.checkNow()
     }
 
-    private func toggleAccountWindow() {
-        if let window = accountWindow, window.isVisible || window.isMiniaturized {
-            window.performClose(nil)
-        } else {
-            openSettings()
-        }
-    }
-
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === accountWindow else { return }
         // Only the account window closes; the widget, session and polling stay alive.
@@ -307,7 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             accountWindow = window
         }
         auth.setWalletVisible(true)
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         if accountWindow?.isMiniaturized == true { accountWindow?.deminiaturize(nil) }
         accountWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
