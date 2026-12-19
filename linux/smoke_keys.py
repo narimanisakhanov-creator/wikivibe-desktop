@@ -73,6 +73,17 @@ with tempfile.TemporaryDirectory() as home:
     with patch.dict(os.environ, APPDIR=str(Path(updates.__file__).resolve().parent), APPIMAGE=str(image)):
         desktop.activate()
     desktop.show_account()
+    header = desktop.window.get_titlebar()
+    settings = header.get_settings()
+    original = settings.get_property('gtk-decoration-layout')
+    try:
+        for layout in ('icon:minimize,maximize,close', 'close:icon', ':close'):
+            settings.set_property('gtk-decoration-layout', layout)
+            assert header.get_decoration_layout() == layout.replace('icon', '')
+            assert sum(isinstance(child, Gtk.Image) and child.get_visible()
+                       for child in header.get_children()) == 1
+    finally:
+        settings.set_property('gtk-decoration-layout', original)
     context = GLib.MainContext.default()
     while desktop.busy:
         context.iteration(True)

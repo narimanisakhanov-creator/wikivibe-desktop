@@ -199,6 +199,18 @@ class Desktop(Gtk.Application):
         self.account_keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.account_keys.connect("key-pressed", self.escape)
         header = Gtk.HeaderBar(title="WikiVibe", subtitle=tr("Account"), show_close_button=True)
+        # Keep the branded image below, not a second window icon from GTK.
+        settings = header.get_settings()
+
+        def sync_layout(settings, *_):
+            layout = settings.get_property('gtk-decoration-layout')
+            sides = (','.join(item for item in side.split(',') if item != 'icon')
+                     for side in layout.split(':'))
+            header.set_decoration_layout(':'.join(sides))
+
+        sync_layout(settings)
+        handler = settings.connect('notify::gtk-decoration-layout', sync_layout)
+        header.connect('destroy', lambda *_: settings.disconnect(handler))
         header.pack_start(Gtk.Image.new_from_pixbuf(self.logo(22)))
         self.refresh_button = icon_button("view-refresh-symbolic", tr("Refresh account"), lambda _: self.reload())
         header.pack_end(self.refresh_button)
