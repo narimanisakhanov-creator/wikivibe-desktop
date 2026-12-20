@@ -30,15 +30,13 @@ class Hover:
                                 max_width_chars=40, no_show_all=True)
         self.metric.get_style_context().add_class('metric')
         body.add(self.metric)
-        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                         vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
-                                         propagate_natural_height=True, max_content_height=220,
-                                         min_content_width=340, no_show_all=True)
-        self.speed = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
-                               max_width_chars=44, margin_end=12)
-        self.scroll.add(self.speed)
-        self.scroll.get_child().show_all()
-        body.add(self.scroll)
+        self.speed = Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                               max_width_chars=44, no_show_all=True)
+        body.add(self.speed)
+        self.more = Gtk.Button(label=tr('Model speed'), no_show_all=True,
+                               relief=Gtk.ReliefStyle.NONE)
+        self.more.connect('clicked', self._models)
+        body.add(self.more)
         actions = Gtk.Box(spacing=8, homogeneous=True)
         for title, callback in [('Statistics', self._statistics), ('Top up', self._purchase)]:
             action = Gtk.Button(label=tr(title))
@@ -59,8 +57,10 @@ class Hover:
         self.card.connect('size-allocate', self._position)
 
     def set_speed(self, text):
-        self.speed.set_text(text)
-        self.scroll.set_visible(bool(text))
+        lines = text.split('\n', 3)
+        self.speed.set_text('\n'.join(lines[:3]) if len(lines) > 3 else text)
+        self.speed.set_visible(bool(text))
+        self.more.set_visible(len(lines) > 3)
 
     def clear(self):
         self._wallet = None
@@ -156,12 +156,17 @@ class Hover:
         self._cancel()
         self.card.hide()
 
+    def _models(self, _button):
+        self._open_page(self.desktop.speeds)
+
     def _statistics(self, _button):
+        self._open_page(self.desktop.dashboard)
+
+    def _open_page(self, page):
         self._hide()
         self.desktop.show_account()
-        dashboard = self.desktop.dashboard
-        pages = dashboard.get_parent()
-        pages.set_current_page(pages.page_num(dashboard))
+        pages = page.get_parent()
+        pages.set_current_page(pages.page_num(page))
 
     def _purchase(self, _button):
         self._hide()

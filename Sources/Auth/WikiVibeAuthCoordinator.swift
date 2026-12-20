@@ -32,6 +32,9 @@ final class WikiVibeAuthCoordinator: ObservableObject {
     /// while unknown — the window shows nothing rather than a zero it invented.
     @Published private(set) var wallet: WikiVibeWallet?
     @Published private(set) var spending: AccountSpending?
+    @Published private(set) var checkIn = CheckIn()
+    private var checkInTask: Task<Void, Never>?
+    private var nextCheckInRead = Date.distantPast
     private var lastSpendingRequest: ContinuousClock.Instant?
     /// True while a sign-in or sign-out is in flight, so buttons can disable.
     @Published private(set) var isBusy = false
@@ -366,10 +369,24 @@ final class WikiVibeAuthCoordinator: ObservableObject {
         }
     }
 
-    /// Stop re-reading. Called on sign-out and when the app goes away.
+    func refreshCheckIn(force: Bool = false) {
+        guard let session, !session.isExpired, checkInTask == nil, force || Date() >= nextCheckInRead else { return }
+        let generation = sessionGeneration
+        nextCheckInRead = Date().addingTimeInterval(300)
+        checkInTask = Task { [weak self, api] in
+            let result = await api.checkIn(for: session)
+            guard let self, generation == sessionGeneration, !Task.isCancelled else { return }
+            checkInTask = nil
+            checkIn = result
+        }
+    }
+
     func stopWalletPolling() {
         walletTask?.cancel()
         walletTask = nil
+        checkInTask?.cancel()
+        checkInTask = nil
+        nextCheckInRead = .distantPast
     }
 
     // MARK: - Sign in
@@ -504,6 +521,7 @@ final class WikiVibeAuthCoordinator: ObservableObject {
         spendingTask = nil
         lastSpendingRequest = nil
         spending = nil
+        checkIn = CheckIn()
         walletError = nil
         state = .signedOut
     }
