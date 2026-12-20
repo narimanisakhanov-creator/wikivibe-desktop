@@ -29,9 +29,13 @@ class Panel(Api):
 
     def panel(self, path, **kwargs):
         if path.startswith('usage/'):
+            if 'api_key_id=7' in path:
+                return {'total_requests': 3, 'total_actual_cost': 1.25}
             return {'total_requests': 17, 'total_actual_cost': 2.5}
         scope = parse_qs(urlsplit(path).query)['scope'][0]
         items = []
+        if scope == 'personal':
+            items.append(dict(id=7, name='Personal', key='***', status='inactive'))
         if scope == 'team':
             items.append(dict(id=42, name='Engineering', key='fixture-team', status='active'))
         return dict(pages=1, items=items)
@@ -138,10 +142,19 @@ with tempfile.TemporaryDirectory() as home:
     assert not desktop.window.get_visible() and desktop.edge.get_visible()
     desktop.edge_button.clicked()
     assert desktop.window.get_visible() and dashboard.get_parent().get_current_page() == 1
+    dashboard.run.clicked()
+    while dashboard.pending or desktop.busy:
+        context.iteration(True)
+    assert dashboard.values['requests'].get_text() == '20'
+    assert dashboard.values['cost'].get_text() == '$3.75'
+    assert dashboard.key_table.get_visible()
+    assert [tuple(row)[1:] for row in dashboard.key_rows] == [('$2.50', '17', '—'), ('$1.25', '3', '—')]
+    assert 'Engineering' in dashboard.key_rows[0][0] and 'fixture-team' not in dashboard.key_rows[0][0]
     dashboard.key.set_active_id('42')
     while dashboard.pending or desktop.busy:
         context.iteration(True)
     assert dashboard.values['requests'].get_text() == '17'
+    assert not dashboard.key_table.get_visible() and not len(dashboard.key_rows)
     desktop.poll()
     while desktop.busy or dashboard.pending:
         context.iteration(True)

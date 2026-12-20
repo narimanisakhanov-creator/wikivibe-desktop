@@ -110,7 +110,7 @@ def hover_metric(account, metric):
 def report(account, start: date, end: date, key_id=None):
     """Return actual spending, counts, charts and fractional days of regular balance.
 
-    Only range totals support a key filter. The forecast is always account-wide.
+    The forecast is always account-wide, independent of the selected keys.
     Unavailable fields are None; an empty series means confirmed no activity.
     """
     if start > end:
@@ -125,23 +125,93 @@ def report(account, start: date, end: date, key_id=None):
         def get(path, first=start, last=end, **filters):
             return _get(account, session, zone, path, first, last, **filters)
 
-        trend = models = None
         if key_id is None:
-            totals = get("stats")
-            trend = _series(get("dashboard/trend", granularity="day").get("trend"), "date")
-            models = _series(get("dashboard/models").get("models"), "model")
-        else:
-            totals = get("stats", api_key_id=key_id)
+            return _combined_report(account, session, get, (start, end), week)
+        totals = get("stats", api_key_id=key_id)
 
         forecast = None
         wallet = account.wallet
         if wallet is not None:
-            baseline = totals if key_id is None and (start, end) == week else get("stats", *week)
+            baseline = get("stats", *week)
             forecast = _forecast(wallet, baseline)
 
         return {"cost": _amount(totals.get("total_actual_cost")),
                 "requests": _count(totals.get("total_requests")),
                 "tokens": _count(totals.get("total_tokens")),
-                "forecast": forecast, "trend": trend, "models": models}
+                "forecast": forecast, "trend": None, "models": None}
 
     return account.authorized(load)
+
+
+def _combined_report(account, session, get, period, week):
+    # Report IDs include masked and inactive keys. Never retain their secrets.
+    keys = {}
+    def collect(scope):
+        for row in account.api.key_rows(session, scope):
+            if account.current is not session:
+                raise ClientError(tr("The WikiVibe session changed. Refresh the report."))
+            identifier = row.get('id')
+            if type(identifier) is not int or identifier <= 0:
+                raise unreadable()
+            name = display_text(row.get('name')).strip()
+            secret = row.get('key')
+            if isinstance(secret, str) and secret:
+                name = name.replace(secret, tr('[redacted]'))
+            keys.setdefault(identifier, (scope, name))
+
+    warnings = []
+    for scope in ('team', 'personal'):
+        try:
+            collect(scope)
+        except Unauthorized:
+            raise
+        except ClientError as error:
+            if account.current is not session:
+                raise
+            label = 'Team keys: {error}' if scope == 'team' else 'Personal keys: {error}'
+            warnings.append(tr(label, error=error))
+
+    breakdown = []
+    costs, requests, tokens = [], [], []
+    trend, models = {}, {}
+    for identifier in sorted(keys) or [None]:
+        filters = {'api_key_id': identifier} if identifier is not None else {}
+        totals = get('stats', **filters)
+        costs.append(_amount(totals.get('total_actual_cost')))
+        requests.append(_count(totals.get('total_requests')))
+        tokens.append(_count(totals.get('total_tokens')))
+        if identifier is not None:
+            scope, name = keys[identifier]
+            breakdown.append((identifier, scope, name, costs[-1], requests[-1], tokens[-1]))
+        if trend is not None:
+            daily = get('dashboard/trend', granularity='day', **filters)
+            trend = _merge_costs(trend, _series(daily.get('trend'), 'date'))
+        if models is not None:
+            data = get('dashboard/models', **filters)
+            models = _merge_costs(models, _series(data.get('models'), 'model'))
+
+    forecast = None
+    if account.wallet is not None:
+        baseline = totals if not keys and period == week else get('stats', *week)
+        forecast = _forecast(account.wallet, baseline)
+    result = {'cost': math.fsum(costs) if None not in costs else None,
+              'requests': sum(requests) if None not in requests else None,
+              'tokens': sum(tokens) if None not in tokens else None,
+              'forecast': forecast, 'trend': sorted(trend.items()) if trend is not None else None,
+              'models': sorted(models.items(), key=lambda item: item[1], reverse=True) if models is not None else None}
+    if warnings:
+        result['warning'] = '\n'.join(warnings)
+        if breakdown:
+            for field in ('cost', 'requests', 'tokens', 'trend', 'models'):
+                result[field] = None
+    if breakdown:
+        result['keys'] = sorted(breakdown, key=lambda row: (row[3] is None, -(row[3] or 0)))
+    return result
+
+
+def _merge_costs(target, rows):
+    if rows is None:
+        return None
+    for label, cost in rows:
+        target[label] = target.get(label, 0) + cost
+    return target
