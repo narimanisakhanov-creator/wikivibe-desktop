@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import XCTest
 @testable import Codenotch
@@ -36,6 +37,69 @@ final class WikiVibeRecoveryTests: XCTestCase {
     }
     private var profile: RecoveryTransport.Step {
         .json("/api/v1/user/profile", #"{"code":0,"data":{"balance":7.5,"bonus_balance":0}}"#)
+    }
+
+    func testAvailableCalendarFitsStatusButtonAndDisappearsAfterClaim() async throws {
+        let (auth, _) = coordinator(steps: [me, settings, profile])
+        await auth.restore()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let prefs = Preferences(defaults: defaults)
+        prefs.informer.openAtLaunch = false
+        prefs.notchVisibility = .hidden
+        prefs.informer.metrics = [.rewards]
+        let delegate = AppDelegate(auth: auth)
+        let policy = NSApp.activationPolicy()
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+            NSApp.setActivationPolicy(policy)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        for state in [CheckIn.State.available, .completed] {
+            transport.checkInState = state.rawValue
+            let ready = expectation(description: state.rawValue)
+            let subscription = auth.$checkIn.dropFirst().first().sink { _ in ready.fulfill() }
+            auth.refreshCheckIn(force: true)
+            await fulfillment(of: [ready], timeout: 2)
+            subscription.cancel()
+            if state == .available { delegate.startInterface(preferences: prefs) }
+            let button = try XCTUnwrap(delegate.statusItem?.button)
+            XCTAssertTrue(button.image?.isTemplate == true)
+            for size in [10, 16] {
+                prefs.informer.fontSize = size
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+                button.displayIfNeeded()
+                let title = button.attributedTitle
+                XCTAssertTrue(title.string.contains("8.35"))
+                let icon = title.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+                if state == .available {
+                    let mark = try XCTUnwrap(icon)
+                    XCTAssertEqual(mark.bounds.height, CGFloat(size))
+                    XCTAssertLessThanOrEqual(title.size().height, NSStatusBar.system.thickness)
+                } else {
+                    XCTAssertNil(icon)
+                }
+            }
+        }
+    }
+
+    func testCheckInUsesLifetimeSummaryAndClearsOnLogout() async {
+        let (auth, _) = coordinator(steps: [me, settings, profile, .json("/api/v1/auth/logout", "{}")])
+        await auth.restore()
+        for state in [CheckIn.State.available, .pending, .completed, .paused] {
+            transport.checkInState = state.rawValue
+            let ready = expectation(description: state.rawValue)
+            let subscription = auth.$checkIn.dropFirst().first().sink { _ in ready.fulfill() }
+            auth.refreshCheckIn(force: true)
+            await fulfillment(of: [ready], timeout: 2)
+            subscription.cancel()
+            XCTAssertEqual(auth.checkIn, CheckIn(state: state, total: state == .paused ? nil : 8.35))
+            XCTAssertEqual(auth.wallet?.regular, 7.5)
+        }
+        await auth.signOut()
+        XCTAssertEqual(auth.checkIn, CheckIn())
     }
 
     func testHoverAndVisibleWalletShareTheSameThrottledDashboard() async {
@@ -257,6 +321,7 @@ private final class RecoveryTransport: @unchecked Sendable {
     }
     private let lock = NSLock()
     private var steps: [Step]
+    var checkInState: String?
     init(steps: [Step]) { self.steps = steps }
     var remaining: Int { lock.lock(); defer { lock.unlock() }; return steps.count }
     func next() -> Step? {
@@ -276,6 +341,20 @@ private final class RecoveryProtocol: URLProtocol, @unchecked Sendable {
             XCTAssertEqual(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems,
                            [URLQueryItem(name: "timezone", value: TimeZone.current.identifier)])
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer old-access")
+        }
+        if let state = Self.transport?.checkInState, let url = request.url,
+           url.path.hasPrefix("/api/v1/plugins/tokenflux.checkin/api/") {
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer old-access")
+            let history = url.lastPathComponent == "history"
+            let query = history ? URLQueryItem(name: "scope", value: "all") : URLQueryItem(name: "timezone", value: TimeZone.current.identifier)
+            XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [query])
+            let body = history ? #"{"summary":{"amount":"8.35"},"month_summary":{"amount":"1"}}"# : #"{"state":"\#(state)","reward":"0.50"}"#
+            let status = history && state == "paused" ? 403 : 200
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         }
         guard let step = Self.transport?.next() else {
             XCTFail("Unexpected recovery request")

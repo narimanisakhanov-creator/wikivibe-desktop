@@ -566,6 +566,8 @@ private final class KeysStore: WikiVibeSessionStoreInterface {
 }
 
 private actor KeysAuthFixture: WikiVibeAuthAPIInterface {
+    func checkIn(for session: WikiVibeSession) async -> CheckIn { CheckIn() }
+
     func spending(for session: WikiVibeSession) async throws -> AccountSpending {
         AccountSpending(today: nil, total: nil)
     }

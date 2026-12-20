@@ -91,7 +91,15 @@ with tempfile.TemporaryDirectory() as home:
     assert desktop.load_keys.get_sensitive(), desktop.status.get_text()
     assert desktop.install_button.get_sensitive()
     assert desktop.edge.get_visible()
-    desktop.hover.set_speed('Test model · 12 TPS')
+    hover = desktop.hover
+    hover.set_speed('')
+    assert not hover.speed.get_visible() and not hover.more.get_visible()
+    rows = [f'Model-{i:03d}-long-model-name-for-testing: 12 tok/s · TTFT 0.2 s · n=4 · 2026-12-20 12:00' for i in range(100)]
+    hover.set_speed('\n'.join(rows[:3]))
+    assert not hover.more.get_visible()
+    hover.set_speed('\n'.join(rows))
+    assert hover.speed.get_text().splitlines() == rows[:3]
+    assert hover.more.get_visible()
     desktop.hover._show()
     # Wait for the compositor to configure and draw the popup before dismissal.
     clock = desktop.hover.card.get_frame_clock()
@@ -102,8 +110,14 @@ with tempfile.TemporaryDirectory() as home:
         context.iteration(True)
     clock.disconnect(handler)
     assert desktop.hover.card.get_mapped()
-    desktop.hover._hide()
-    assert not desktop.hover.card.get_visible()
+    assert hover.card.get_size()[1] < desktop.edge.get_screen().get_height()
+    hover.more.clicked()
+    assert not hover.card.get_visible()
+    pages = desktop.speeds.get_parent()
+    assert pages.get_current_page() == pages.page_num(desktop.speeds)
+    pages.set_current_page(0)
+    hover.set_speed('Test model · 12 TPS')
+    assert not hover.more.get_visible()
     desktop.load_keys.clicked()
     while desktop.busy:
         context.iteration(True)

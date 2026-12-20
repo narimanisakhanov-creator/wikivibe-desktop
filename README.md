@@ -31,6 +31,8 @@
 
 Нажмите значок WikiVibe рядом с часами. Отмечайте показатели в нужном порядке прямо в меню. Повторный щелчок убирает показатель, «Только значок» убирает все. Здесь же можно отключить подписи, сократить числа и выбрать размер шрифта (10–16 пт). Чтобы оставить один информер, отключите открытие окна при запуске, нажмите «Скрыть виджет» и закройте окно. Модель TPS можно сменить в «Настроить окно» → «Строка меню».
 
+В строке «Награды за чекины» видна сумма за всё время. Календарь рядом с суммой означает, что сегодня можно получить награду. Нажмите «Ежедневный чекин», чтобы открыть страницу в браузере. Нулевой бонусный баланс скрыт.
+
 Открытая вкладка «Статистика» обновляется каждые 60 секунд. Если сменить вкладку или скрыть окно, автообновление отчёта приостанавливается.
 
 ### Возможности macOS
@@ -215,6 +217,8 @@ Sign in through your system browser. macOS stores the session in Keychain. On Li
 ### macOS menu bar
 
 Click WikiVibe near the clock and select readings in display order without closing the menu. Click again to remove one, or choose Icon only to clear all. Toggle labels, compact counts and set the font size (10–16 pt) here. For menu-bar-only mode, disable opening at launch, hide the widget and close the window. Choose a TPS model under Customize window → Menu bar.
+
+Check-in rewards shows lifetime earnings. A calendar beside the total means today's reward is available. Click Daily check-in to open the page in your browser. A zero bonus balance is hidden.
 
 Statistics refreshes every 60 seconds while visible. Switching tabs or hiding the window pauses report updates.
 

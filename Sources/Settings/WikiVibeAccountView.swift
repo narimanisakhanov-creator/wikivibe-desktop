@@ -136,7 +136,7 @@ struct WikiVibeAccountView: View {
         }
         .frame(minWidth: 420, minHeight: 240)
         .sheet(isPresented: $editingInformer) {
-            InformerSettings(preferences: preferences, performance: performance)
+            InformerSettings(preferences: preferences, performance: performance, showBonus: auth.wallet?.visibleBonus != nil)
         }
         .buttonStyle(SettingsButtonStyle(dashboard: true))
         .tint(AccountControlPalette.accent)
@@ -308,7 +308,14 @@ struct WikiVibeAccountView: View {
                 if let wallet = auth.wallet {
                     Grid(horizontalSpacing: 16, verticalSpacing: 10) {
                         amountRow(L10n.t("Regular"), wallet.regularText, emphasized: true)
-                        if let bonus = wallet.bonusText { amountRow(L10n.t("Bonus"), bonus) }
+                        amountRow(L10n.t("Check-in rewards"), wallet.spendingText(auth.checkIn.total))
+                        GridRow {
+                            Text(L10n.t("Daily check-in"))
+                            Link(destination: CheckIn.page) {
+                                Label { Text(auth.checkIn.statusText) } icon: { Image(nsImage: CheckInIcon.calendar) }
+                            }
+                        }
+                        if let bonus = wallet.visibleBonus { amountRow(L10n.t("Bonus"), bonus) }
                         if let frozen = wallet.frozenText { amountRow(L10n.t("On hold"), frozen) }
                         Divider()
                         amountRow(L10n.t("Spent today"), wallet.spendingText(auth.spending?.today))
@@ -322,7 +329,10 @@ struct WikiVibeAccountView: View {
                     Text(L10n.t("Reading the balance…")).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 8) {
-                    Button(L10n.t("Refresh")) { Task { await auth.loadWallet() } }
+                    Button(L10n.t("Refresh")) {
+                        auth.refreshCheckIn(force: true)
+                        Task { await auth.loadWallet() }
+                    }
                         .buttonStyle(SettingsButtonStyle(dashboard: true))
                         .controlSize(.small)
                         .disabled(auth.isLoadingWallet)

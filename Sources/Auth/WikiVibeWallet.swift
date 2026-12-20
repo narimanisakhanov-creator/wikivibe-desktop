@@ -45,5 +45,6 @@ struct WikiVibeWallet: Equatable {
 
     /// The bonus row is only shown when the server actually reported one.
     var bonusText: String? { bonus.map(amount) }
+    var visibleBonus: String? { bonus == 0 ? nil : bonusText }
     var frozenText: String? { frozen.flatMap { $0 == 0 ? nil : amount($0) } }
 }
