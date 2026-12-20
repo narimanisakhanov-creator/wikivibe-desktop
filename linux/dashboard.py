@@ -105,7 +105,20 @@ class Dashboard(Gtk.Box):
                                 max_children_per_line=5, valign=Gtk.Align.START)
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.add(self.grid)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.pack_start(self.grid, False, False, 0)
+        self.key_rows = Gtk.ListStore(str, str, str, str)
+        self.key_table = Gtk.TreeView(model=self.key_rows, no_show_all=True, tooltip_column=0)
+        for index, title in enumerate(('API key', 'Expenses', 'Requests', 'Tokens')):
+            cell = Gtk.CellRendererText(xalign=1 if index else 0, ypad=6)
+            if not index:
+                cell.set_property('ellipsize', Pango.EllipsizeMode.END)
+            column = Gtk.TreeViewColumn(tr(title), cell, text=index)
+            column.set_expand(index == 0)
+            column.set_alignment(1 if index else 0)
+            self.key_table.append_column(column)
+        content.pack_start(self.key_table, False, False, 0)
+        scroll.add(content)
         self.pack_start(scroll, True, True, 0)
         self.values = {}
         self.visible_cards = {}
@@ -226,6 +239,8 @@ class Dashboard(Gtk.Box):
         if _:
             self.schedule()
         self.dates.set_visible(self.period.get_active() == 3)
+        self.key_rows.clear()
+        self.key_table.hide()
         for value in self.values.values():
             value.set_text('—')
         self.notice.set_text(tr('Select a period and show the report.'))
@@ -258,7 +273,18 @@ class Dashboard(Gtk.Box):
                 return '—'
             return wallet.amount(amount) if wallet else f'{amount:.2f}'
 
+        def count(value):
+            return '—' if value is None else f'{value:,}'
+
+        self.key_rows.clear()
+        for identifier, scope, name, cost, requests, tokens in result.get('keys', ()):
+            kind = tr('Team') if scope == 'team' else tr('Personal')
+            title = f'{kind} · {name} #{identifier}' if name else f'{kind} · #{identifier}'
+            self.key_rows.append((title, money(cost), count(requests), count(tokens)))
+        self.key_table.set_visible(bool(len(self.key_rows)))
         suffix = '' if self.key.get_active_id() == 'all' else tr(' · Forecast is account-wide')
+        if result.get('warning'):
+            suffix += '\n' + result['warning']
         self.notice.set_text(f'{start} — {end}{suffix}')
         for field, value in self.values.items():
             metric = result.get(field)
