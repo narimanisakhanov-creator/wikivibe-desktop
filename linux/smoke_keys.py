@@ -29,9 +29,15 @@ class Panel(Api):
 
     def panel(self, path, **kwargs):
         if path.startswith('usage/'):
+            if 'api_key_id=' not in path:
+                return {'total_requests': 20, 'total_actual_cost': 3.75}
+            if 'api_key_id=7' in path:
+                return {'total_requests': 3, 'total_actual_cost': 1.25}
             return {'total_requests': 17, 'total_actual_cost': 2.5}
         scope = parse_qs(urlsplit(path).query)['scope'][0]
         items = []
+        if scope == 'personal':
+            items.append(dict(id=7, name='Personal', key='***', status='inactive'))
         if scope == 'team':
             items.append(dict(id=42, name='Engineering', key='fixture-team', status='active'))
         return dict(pages=1, items=items)
@@ -88,6 +94,43 @@ with tempfile.TemporaryDirectory() as home:
     while desktop.busy:
         context.iteration(True)
     smoke_update_button(desktop, context, image)
+    from widget import WidgetSettings
+    from speed import Reading
+    from datetime import datetime, timezone
+    widget = desktop.widget
+    assert not widget.above
+    widget.pin.set_active(True)
+    assert WidgetSettings(desktop.home).above
+    widget.pin.set_active(False)
+    if not desktop.wayland:
+        widget.task_button.set_active(True)
+        assert not desktop.edge.get_skip_taskbar_hint() and WidgetSettings(desktop.home).taskbar
+        with patch.object(desktop, 'quit') as quit_app:
+            desktop.edge.close()
+            while context.pending():
+                context.iteration(False)
+            quit_app.assert_called_once()
+            assert desktop.edge.get_visible()
+        widget.task_button.set_active(False)
+        assert desktop.edge.get_skip_taskbar_hint()
+    panel = desktop.indicator
+    panel.labels.set_active(False)
+    panel.size.set_value(16)
+    for key in ('requests', 'balance', 'speed'):
+        panel.buttons[key].set_active(True)
+        while desktop.busy:
+            context.iteration(True)
+    panel.store.enabled = True
+    panel.store.selected = {'first': None, 'second': None}
+    panel.store.readings['second'] = Reading(datetime.now(timezone.utc), 1, 42.5, 0.1)
+    panel.refresh_models()
+    panel.models.set_active_id('second')
+    assert panel.action.get_state().unpack() == ('20  ·  $1.00  ·  42.5', 16)
+    panel.store.enabled = False
+    panel.reset()
+    while desktop.busy:
+        context.iteration(True)
+    assert panel.action.get_state().unpack() == ('', 16)
     assert desktop.load_keys.get_sensitive(), desktop.status.get_text()
     assert desktop.install_button.get_sensitive()
     assert desktop.edge.get_visible()
@@ -152,10 +195,19 @@ with tempfile.TemporaryDirectory() as home:
     assert not desktop.window.get_visible() and desktop.edge.get_visible()
     desktop.edge_button.clicked()
     assert desktop.window.get_visible() and dashboard.get_parent().get_current_page() == 1
+    dashboard.run.clicked()
+    while dashboard.pending or desktop.busy:
+        context.iteration(True)
+    assert dashboard.values['requests'].get_text() == '20'
+    assert dashboard.values['cost'].get_text() == '$3.75'
+    assert dashboard.key_table.get_visible()
+    assert [tuple(row)[1:] for row in dashboard.key_rows] == [('$2.50', '17', '—'), ('$1.25', '3', '—')]
+    assert 'Engineering' in dashboard.key_rows[0][0] and 'fixture-team' not in dashboard.key_rows[0][0]
     dashboard.key.set_active_id('42')
     while dashboard.pending or desktop.busy:
         context.iteration(True)
     assert dashboard.values['requests'].get_text() == '17'
+    assert not dashboard.key_table.get_visible() and not len(dashboard.key_rows)
     desktop.poll()
     while desktop.busy or dashboard.pending:
         context.iteration(True)

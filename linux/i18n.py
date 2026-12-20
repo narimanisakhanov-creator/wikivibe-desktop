@@ -19,6 +19,14 @@ def system_language():
 
 
 _RU = {
+    'Always on top': 'Поверх всех окон', 'Show in taskbar': 'Показывать на панели задач',
+    'Panel indicator': 'Информер на панели', 'Icon only': 'Только значок',
+    'Balance': 'Баланс', 'Bonus': 'Бонусы', 'Show labels': 'Подписи',
+    'Short numbers': 'Сокращать числа', 'Font size': 'Размер шрифта',
+    'Model speed (TPS)': 'Скорость модели (TPS)', 'First selected model': 'Первая выбранная модель',
+    'Choose metrics in display order.': 'Отмечайте показатели в том порядке, в котором хотите их видеть.',
+    'Add to Xfce panel': 'Добавить на панель Xfce',
+    'In Generic Monitor properties, turn off the label and paste this command.': 'В свойствах «Универсального монитора» отключите подпись и вставьте эту команду.',
     "Show widget": "Показывать виджет",
     "Widget size": "Размер виджета",
     "Requires a system tray": "Нужен системный трей",
@@ -197,6 +205,14 @@ _RU.update({
 _RU.update({'Language': 'Язык', 'System': 'Как в системе',
             'Restart WikiVibe to change the language.': 'Перезапустите WikiVibe для смены языка.'})
 _ZH = {
+    'Always on top': '窗口置顶', 'Show in taskbar': '显示在任务栏',
+    'Panel indicator': '面板指示器', 'Icon only': '仅图标',
+    'Balance': '余额', 'Bonus': '奖励', 'Show labels': '显示标签',
+    'Short numbers': '缩写数字', 'Font size': '字号',
+    'Model speed (TPS)': '模型速度 (TPS)', 'First selected model': '第一个已选模型',
+    'Choose metrics in display order.': '按显示顺序选择指标。',
+    'Add to Xfce panel': '添加到 Xfce 面板',
+    'In Generic Monitor properties, turn off the label and paste this command.': '在通用监视器属性中关闭标签并粘贴此命令。',
     "Show widget": "显示小组件",
     "Widget size": "小组件大小",
     "Requires a system tray": "需要系统托盘",

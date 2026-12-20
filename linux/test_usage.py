@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from client import Api, ClientError, Session, Wallet
 from session import AccountSession
 from test_client import local_http, reply
-from usage import hover_metric, report
+from usage import indicator_metrics, report
 
 
 class UsageTests(unittest.TestCase):
@@ -28,6 +28,85 @@ class UsageTests(unittest.TestCase):
         zone = patch.dict(os.environ, TZ="America/Los_Angeles")
         zone.start()
         self.addCleanup(zone.stop)
+        keys = patch.object(self.account.api, 'key_rows', return_value=())
+        self.key_rows = keys.start()
+        self.addCleanup(keys.stop)
+
+    def test_all_keys_combines_scopes_once_without_agent_secrets(self):
+        seen = []
+
+        def handle(req):
+            url = urlsplit(req.path)
+            query = parse_qs(url.query)
+            if url.path.endswith('/keys'):
+                if query['scope'] == ['personal']:
+                    return reply(req, {'items': [{'id': 1}, {'id': 2}], 'pages': 1})
+                return reply(req, {'items': [{'id': int(query['page'][0]) + 1, 'key': '***'}], 'pages': 2})
+            key = int(query.get('api_key_id', ['0'])[0])
+            if not key:
+                if query['start_date'] == ['2024-03-03']:
+                    return reply(req, {'total_actual_cost': 7})
+                return reply(req, {'total_actual_cost': 6, 'total_requests': 12, 'total_tokens': 18,
+                                   'trend': [{'date': '2024-03-01', 'actual_cost': 6}],
+                                   'models': [{'model': 'shared', 'actual_cost': 6}]})
+            seen.append((url.path, key))
+            reply(req, {'total_actual_cost': key, 'total_requests': key * 2, 'total_tokens': key * 3,
+                        'trend': [{'date': '2024-03-01', 'actual_cost': key}],
+                        'models': [{'model': 'shared', 'actual_cost': key}]})
+
+        with local_http(handle) as origin:
+            self.account.api = Api(origin=origin)
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result.pop('keys'), [(3, 'team', '', 3, 6, 9), (2, 'team', '', 2, 4, 6),
+                                              (1, 'personal', '', 1, 2, 3)])
+        self.assertEqual(result, dict(cost=6, requests=12, tokens=18, forecast=5,
+                                      trend=[('2024-03-01', 6)], models=[('shared', 6)]))
+        self.assertCountEqual(seen, [('/api/v1/usage/stats', key) for key in (1, 2, 3)])
+
+    def test_deleted_key_remains_in_totals_and_charts(self):
+        self.key_rows.side_effect = [[], [{'id': 8, 'name': 'Current'}]]
+
+        def panel(path, *, session):
+            if 'api_key_id=' in path:
+                return dict(total_actual_cost=3, total_requests=2, total_tokens=40)
+            return dict(total_actual_cost=10, total_requests=9, total_tokens=120,
+                        trend=[dict(date='2024-03-01', actual_cost=10)],
+                        models=[dict(model='shared', actual_cost=10)])
+
+        with patch.object(self.account.api, 'panel', panel):
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result['keys'], [(8, 'personal', 'Current', 3, 2, 40)])
+        self.assertEqual((result['cost'], result['requests'], result['tokens']), (10, 9, 120))
+        self.assertEqual(result['trend'], [('2024-03-01', 10)])
+        self.assertEqual(result['models'], [('shared', 10)])
+
+    def test_failed_key_does_not_leave_partial_total(self):
+        self.key_rows.side_effect = [[{'id': 2}], [{'id': 1}]]
+        def panel(path, *, session):
+            if 'api_key_id=2' in path:
+                raise ClientError('unavailable')
+            return {'total_actual_cost': 7, 'total_requests': 2, 'trend': [], 'models': []}
+        with patch.object(self.account.api, 'panel', panel):
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result.pop('keys'), [(1, 'personal', '', 7, 2, None),
+                                              (2, 'team', '', None, None, None)])
+        self.assertEqual(result, dict(cost=7, requests=2, tokens=None, forecast=5, trend=[], models=[]))
+
+    def test_unavailable_team_list_keeps_personal_rows_and_warns(self):
+        self.key_rows.side_effect = [ClientError('denied'), [{'id': 8, 'name': 'Work'}]]
+        with patch.object(self.account.api, 'panel', return_value={'total_actual_cost': 5}):
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result['keys'], [(8, 'personal', 'Work', 5, None, None)])
+        self.assertIn('denied', result['warning'])
+        self.assertEqual(result['cost'], 5)
+
+    def test_personal_only_zero_usage_and_redacted_name(self):
+        self.key_rows.side_effect = [[], [{'id': 7, 'key': 'fixture-secret', 'name': 'Work fixture-secret'}]]
+        with patch.object(self.account.api, 'panel', return_value={'total_actual_cost': 0, 'total_requests': 0}):
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result['keys'][0][:2], (7, 'personal'))
+        self.assertNotIn('fixture-secret', repr(result))
+        self.assertEqual(result['keys'][0][3:], (0, 0, None))
 
     def test_hover_only_reads_the_selected_local_range(self):
         totals = {"total_actual_cost": 14, "total_requests": 0, "total_tokens": 9_000_000_000}
@@ -35,7 +114,7 @@ class UsageTests(unittest.TestCase):
                                                ("requests", 10, 10, 0), ("tokens", 10, 10, 9_000_000_000),
                                                ("forecast", 3, 9, 2.5)]:
             with self.subTest(metric=metric), patch.object(self.account.api, "panel", return_value=totals) as get:
-                self.assertEqual(hover_metric(self.account, metric), expected)
+                self.assertEqual(indicator_metrics(self.account, {metric})[metric], expected)
                 get.assert_called_once()
                 url = urlsplit(get.call_args.args[0])
                 self.assertEqual(url.path, "usage/stats")
@@ -45,10 +124,17 @@ class UsageTests(unittest.TestCase):
 
     def test_hover_missing_or_hidden_never_substitutes_an_amount(self):
         with patch.object(self.account.api, "panel", return_value={"total_cost": 42, "total_tokens": False}) as get:
-            self.assertIsNone(hover_metric(self.account, "hide"))
+            self.assertEqual(indicator_metrics(self.account, set()), {})
             get.assert_not_called()
             for metric in ("today", "month", "requests", "tokens", "forecast"):
-                self.assertIsNone(hover_metric(self.account, metric))
+                self.assertIsNone(indicator_metrics(self.account, {metric})[metric])
+
+    def test_three_daily_metrics_share_one_request(self):
+        totals = dict(total_requests=12, total_tokens=2300, total_actual_cost=4)
+        with patch.object(self.account.api, 'panel', return_value=totals) as get:
+            self.assertEqual(indicator_metrics(self.account, {'today', 'requests', 'tokens'}),
+                             dict(today=4, requests=12, tokens=2300))
+            get.assert_called_once()
 
     def test_calendar_dates_actual_costs_and_account_forecast(self):
         seen = []
@@ -56,6 +142,8 @@ class UsageTests(unittest.TestCase):
         def handle(req):
             url = urlsplit(req.path)
             params = parse_qs(url.query, keep_blank_values=True)
+            if url.path.endswith('/keys'):
+                return reply(req, {'items': [], 'pages': 0})
             seen.append((req.command, url.path, req.headers.get("Authorization"), params))
             if url.path.endswith("/trend"):
                 reply(req, {"trend": [{"date": "2024-03-02", "actual_cost": 0, "cost": 3},
@@ -121,6 +209,8 @@ class UsageTests(unittest.TestCase):
 
     def test_unavailable_panels_do_not_hide_other_statistics(self):
         def handle(req):
+            if '/keys?' in req.path:
+                return reply(req, {'items': [], 'pages': 0})
             if "/trend?" in req.path:
                 reply(req, {"trend": []}, status=503)
             elif "/models?" in req.path:
@@ -156,6 +246,8 @@ class UsageTests(unittest.TestCase):
 
     def test_unauthorized_chart_reloads_totals_with_the_new_session(self):
         def handle(req):
+            if '/keys?' in req.path:
+                return reply(req, {'items': [], 'pages': 0})
             if req.path == "/api/v1/auth/refresh":
                 reply(req, {"access_token": "new-access", "refresh_token": "new-refresh"})
             elif req.headers.get("Authorization") == "Bearer new-access":
