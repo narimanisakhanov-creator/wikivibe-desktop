@@ -1,5 +1,27 @@
 import SwiftUI
 
+enum CheckInIcon {
+    static let calendar: NSImage = {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+            NSColor.labelColor.set()
+            let outline = NSBezierPath(roundedRect: NSRect(x: 1.5, y: 1.5, width: 13, height: 12), xRadius: 2, yRadius: 2)
+            outline.lineWidth = 1.5
+            outline.lineCapStyle = .round
+            for x in [5, 11] {
+                outline.move(to: NSPoint(x: x, y: 12))
+                outline.line(to: NSPoint(x: x, y: 15))
+            }
+            outline.move(to: NSPoint(x: 2, y: 10))
+            outline.line(to: NSPoint(x: 14, y: 10))
+            outline.stroke()
+            NSBezierPath(ovalIn: NSRect(x: 6.25, y: 4, width: 3.5, height: 3.5)).fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
 enum InformerMetric: String, Codable, CaseIterable, Identifiable {
     case balance, rewards, bonus, spent, month, requests, tokens, forecast, speed
     var id: String { rawValue }
@@ -115,7 +137,7 @@ struct InformerMenu: View {
             }
             Link(destination: CheckIn.page) {
                 HStack {
-                    Image(systemName: "gift").frame(width: 14)
+                    Image(nsImage: CheckInIcon.calendar).resizable().frame(width: 14, height: 14)
                     Text(L10n.t("Daily check-in"))
                     Spacer()
                     Text(readings.checkIn.statusText)

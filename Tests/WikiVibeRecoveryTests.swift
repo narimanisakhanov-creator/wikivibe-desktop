@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import XCTest
 @testable import Codenotch
@@ -36,6 +37,52 @@ final class WikiVibeRecoveryTests: XCTestCase {
     }
     private var profile: RecoveryTransport.Step {
         .json("/api/v1/user/profile", #"{"code":0,"data":{"balance":7.5,"bonus_balance":0}}"#)
+    }
+
+    func testAvailableCalendarFitsStatusButtonAndDisappearsAfterClaim() async throws {
+        let (auth, _) = coordinator(steps: [me, settings, profile])
+        await auth.restore()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let prefs = Preferences(defaults: defaults)
+        prefs.informer.openAtLaunch = false
+        prefs.notchVisibility = .hidden
+        prefs.informer.metrics = [.rewards]
+        let delegate = AppDelegate(auth: auth)
+        let policy = NSApp.activationPolicy()
+        defer {
+            delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+            NSApp.setActivationPolicy(policy)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        for state in [CheckIn.State.available, .completed] {
+            transport.checkInState = state.rawValue
+            let ready = expectation(description: state.rawValue)
+            let subscription = auth.$checkIn.dropFirst().first().sink { _ in ready.fulfill() }
+            auth.refreshCheckIn(force: true)
+            await fulfillment(of: [ready], timeout: 2)
+            subscription.cancel()
+            if state == .available { delegate.startInterface(preferences: prefs) }
+            let button = try XCTUnwrap(delegate.statusItem?.button)
+            XCTAssertTrue(button.image?.isTemplate == true)
+            for size in [10, 16] {
+                prefs.informer.fontSize = size
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+                button.displayIfNeeded()
+                let title = button.attributedTitle
+                XCTAssertTrue(title.string.contains("8.35"))
+                let icon = title.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment
+                if state == .available {
+                    let mark = try XCTUnwrap(icon)
+                    XCTAssertEqual(mark.bounds.height, CGFloat(size))
+                    XCTAssertLessThanOrEqual(title.size().height, NSStatusBar.system.thickness)
+                } else {
+                    XCTAssertNil(icon)
+                }
+            }
+        }
     }
 
     func testCheckInUsesLifetimeSummaryAndClearsOnLogout() async {

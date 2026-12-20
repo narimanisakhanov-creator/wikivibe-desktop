@@ -226,22 +226,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let rows = info.readings(wallet: auth.wallet, spending: auth.spending, month: monthRange.cost,
                                  week: weekRange.cost, speed: speed, checkIn: auth.checkIn)
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let title = zip(info.metrics, rows).map { metric, row in
-            metric == .rewards && auth.checkIn.state == .available ? "🎁 " + row.value : row.value
-        }.joined(separator: " · ")
         var summary = rows.map { "\($0.label): \($0.value)" }
         if info.metrics.contains(.rewards) { summary.append(L10n.t("Daily check-in") + ": " + auth.checkIn.statusText) }
         if let button = item.button {
             let size = CGFloat(info.points)
             let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
-            let icon = NSImage(systemSymbolName: "w.circle", accessibilityDescription: "WikiVibe")?
-                .withSymbolConfiguration(.init(pointSize: size, weight: .regular))
-            button.image = icon
+            button.image = NSImage(named: "MenuBarIcon")
             button.imagePosition = rows.isEmpty ? .imageOnly : .imageLeading
             button.font = font
             // Centre the digit band, not the full line including descenders.
             let offset = (font.ascender + font.descender - font.capHeight) / 2
-            button.attributedTitle = NSAttributedString(string: title, attributes: [.font: font, .baselineOffset: offset])
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .baselineOffset: offset]
+            let title = NSMutableAttributedString()
+            for (metric, row) in zip(info.metrics, rows) {
+                if title.length > 0 { title.append(NSAttributedString(string: " · ", attributes: attributes)) }
+                if metric == .rewards, auth.checkIn.state == .available {
+                    let mark = NSTextAttachment()
+                    mark.image = CheckInIcon.calendar
+                    mark.bounds = NSRect(x: 0, y: offset + (font.capHeight - size) / 2, width: size, height: size)
+                    title.append(NSAttributedString(attachment: mark))
+                    title.append(NSAttributedString(string: " ", attributes: attributes))
+                }
+                title.append(NSAttributedString(string: row.value, attributes: attributes))
+            }
+            button.attributedTitle = title
             button.toolTip = (["WikiVibe"] + summary).joined(separator: "\n")
             button.setAccessibilityLabel(button.toolTip)
         }

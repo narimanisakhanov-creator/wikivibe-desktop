@@ -312,7 +312,7 @@ struct WikiVibeAccountView: View {
                         GridRow {
                             Text(L10n.t("Daily check-in"))
                             Link(destination: CheckIn.page) {
-                                Label(auth.checkIn.statusText, systemImage: "arrow.up.right")
+                                Label { Text(auth.checkIn.statusText) } icon: { Image(nsImage: CheckInIcon.calendar) }
                             }
                         }
                         if let bonus = wallet.visibleBonus { amountRow(L10n.t("Bonus"), bonus) }
