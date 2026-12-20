@@ -44,7 +44,11 @@ class UsageTests(unittest.TestCase):
                 return reply(req, {'items': [{'id': int(query['page'][0]) + 1, 'key': '***'}], 'pages': 2})
             key = int(query.get('api_key_id', ['0'])[0])
             if not key:
-                return reply(req, {'total_actual_cost': 7})
+                if query['start_date'] == ['2024-03-03']:
+                    return reply(req, {'total_actual_cost': 7})
+                return reply(req, {'total_actual_cost': 6, 'total_requests': 12, 'total_tokens': 18,
+                                   'trend': [{'date': '2024-03-01', 'actual_cost': 6}],
+                                   'models': [{'model': 'shared', 'actual_cost': 6}]})
             seen.append((url.path, key))
             reply(req, {'total_actual_cost': key, 'total_requests': key * 2, 'total_tokens': key * 3,
                         'trend': [{'date': '2024-03-01', 'actual_cost': key}],
@@ -57,7 +61,24 @@ class UsageTests(unittest.TestCase):
                                               (1, 'personal', '', 1, 2, 3)])
         self.assertEqual(result, dict(cost=6, requests=12, tokens=18, forecast=5,
                                       trend=[('2024-03-01', 6)], models=[('shared', 6)]))
-        self.assertEqual(len(set(seen)), 9)
+        self.assertCountEqual(seen, [('/api/v1/usage/stats', key) for key in (1, 2, 3)])
+
+    def test_deleted_key_remains_in_totals_and_charts(self):
+        self.key_rows.side_effect = [[], [{'id': 8, 'name': 'Current'}]]
+
+        def panel(path, *, session):
+            if 'api_key_id=' in path:
+                return dict(total_actual_cost=3, total_requests=2, total_tokens=40)
+            return dict(total_actual_cost=10, total_requests=9, total_tokens=120,
+                        trend=[dict(date='2024-03-01', actual_cost=10)],
+                        models=[dict(model='shared', actual_cost=10)])
+
+        with patch.object(self.account.api, 'panel', panel):
+            result = report(self.account, self.start, self.end)
+        self.assertEqual(result['keys'], [(8, 'personal', 'Current', 3, 2, 40)])
+        self.assertEqual((result['cost'], result['requests'], result['tokens']), (10, 9, 120))
+        self.assertEqual(result['trend'], [('2024-03-01', 10)])
+        self.assertEqual(result['models'], [('shared', 10)])
 
     def test_failed_key_does_not_leave_partial_total(self):
         self.key_rows.side_effect = [[{'id': 2}], [{'id': 1}]]
@@ -69,7 +90,7 @@ class UsageTests(unittest.TestCase):
             result = report(self.account, self.start, self.end)
         self.assertEqual(result.pop('keys'), [(1, 'personal', '', 7, 2, None),
                                               (2, 'team', '', None, None, None)])
-        self.assertEqual(result, dict(cost=None, requests=None, tokens=None, forecast=5, trend=None, models=None))
+        self.assertEqual(result, dict(cost=7, requests=2, tokens=None, forecast=5, trend=[], models=[]))
 
     def test_unavailable_team_list_keeps_personal_rows_and_warns(self):
         self.key_rows.side_effect = [ClientError('denied'), [{'id': 8, 'name': 'Work'}]]
@@ -77,7 +98,7 @@ class UsageTests(unittest.TestCase):
             result = report(self.account, self.start, self.end)
         self.assertEqual(result['keys'], [(8, 'personal', 'Work', 5, None, None)])
         self.assertIn('denied', result['warning'])
-        self.assertIsNone(result['cost'])
+        self.assertEqual(result['cost'], 5)
 
     def test_personal_only_zero_usage_and_redacted_name(self):
         self.key_rows.side_effect = [[], [{'id': 7, 'key': 'fixture-secret', 'name': 'Work fixture-secret'}]]

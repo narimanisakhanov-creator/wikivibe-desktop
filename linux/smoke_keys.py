@@ -29,6 +29,8 @@ class Panel(Api):
 
     def panel(self, path, **kwargs):
         if path.startswith('usage/'):
+            if 'api_key_id=' not in path:
+                return {'total_requests': 20, 'total_actual_cost': 3.75}
             if 'api_key_id=7' in path:
                 return {'total_requests': 3, 'total_actual_cost': 1.25}
             return {'total_requests': 17, 'total_actual_cost': 2.5}

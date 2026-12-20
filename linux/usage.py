@@ -171,47 +171,26 @@ def _combined_report(account, session, get, period, week):
             label = 'Team keys: {error}' if scope == 'team' else 'Personal keys: {error}'
             warnings.append(tr(label, error=error))
 
-    breakdown = []
-    costs, requests, tokens = [], [], []
-    trend, models = {}, {}
-    for identifier in sorted(keys) or [None]:
-        filters = {'api_key_id': identifier} if identifier is not None else {}
-        totals = get('stats', **filters)
-        costs.append(_amount(totals.get('total_actual_cost')))
-        requests.append(_count(totals.get('total_requests')))
-        tokens.append(_count(totals.get('total_tokens')))
-        if identifier is not None:
-            scope, name = keys[identifier]
-            breakdown.append((identifier, scope, name, costs[-1], requests[-1], tokens[-1]))
-        if trend is not None:
-            daily = get('dashboard/trend', granularity='day', **filters)
-            trend = _merge_costs(trend, _series(daily.get('trend'), 'date'))
-        if models is not None:
-            data = get('dashboard/models', **filters)
-            models = _merge_costs(models, _series(data.get('models'), 'model'))
-
+    # Deleted keys still contribute to historical totals and charts.
+    totals = get('stats')
+    daily = get('dashboard/trend', granularity='day')
+    models = get('dashboard/models')
     forecast = None
     if account.wallet is not None:
-        baseline = totals if not keys and period == week else get('stats', *week)
+        baseline = totals if period == week else get('stats', *week)
         forecast = _forecast(account.wallet, baseline)
-    result = {'cost': math.fsum(costs) if None not in costs else None,
-              'requests': sum(requests) if None not in requests else None,
-              'tokens': sum(tokens) if None not in tokens else None,
-              'forecast': forecast, 'trend': sorted(trend.items()) if trend is not None else None,
-              'models': sorted(models.items(), key=lambda item: item[1], reverse=True) if models is not None else None}
+    result = {'cost': _amount(totals.get('total_actual_cost')),
+              'requests': _count(totals.get('total_requests')),
+              'tokens': _count(totals.get('total_tokens')),
+              'forecast': forecast, 'trend': _series(daily.get('trend'), 'date'),
+              'models': _series(models.get('models'), 'model')}
     if warnings:
         result['warning'] = '\n'.join(warnings)
-        if breakdown:
-            for field in ('cost', 'requests', 'tokens', 'trend', 'models'):
-                result[field] = None
-    if breakdown:
+    if keys:
+        breakdown = []
+        for identifier, (scope, name) in keys.items():
+            row = get('stats', api_key_id=identifier)
+            breakdown.append((identifier, scope, name, _amount(row.get('total_actual_cost')),
+                              _count(row.get('total_requests')), _count(row.get('total_tokens'))))
         result['keys'] = sorted(breakdown, key=lambda row: (row[3] is None, -(row[3] or 0)))
     return result
-
-
-def _merge_costs(target, rows):
-    if rows is None:
-        return None
-    for label, cost in rows:
-        target[label] = target.get(label, 0) + cost
-    return target
