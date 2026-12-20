@@ -49,8 +49,8 @@ final class DashboardEdgeTests: XCTestCase {
                 guard let window = panel.window else { return XCTFail("Missing menu window") }
                 XCTAssertTrue(window.isVisible)
                 XCTAssertGreaterThanOrEqual(panel.frame.height, panel.fittingSize.height)
-                for metric in [InformerMetric.tokens, .balance] {
-                    let index = InformerMetric.allCases.firstIndex(of: metric)!
+                for metric in [InformerMetric.tokens, .rewards, .balance] {
+                    let index = InformerMetric.allCases.filter { $0 != .bonus }.firstIndex(of: metric)!
                     let top = CGFloat(8 + 11 + index * 28)
                     let point = panel.convert(NSPoint(x: 65, y: panel.isFlipped ? top : panel.bounds.height - top), to: nil)
                     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -72,7 +72,7 @@ final class DashboardEdgeTests: XCTestCase {
         RunLoop.main.add(close, forMode: .common)
         defer { timer.invalidate(); close.invalidate() }
         menu.popUp(positioning: nil, at: NSPoint(x: 100, y: 500), in: nil)
-        XCTAssertEqual(prefs.informer.metrics, [.tokens, .balance])
+        XCTAssertEqual(prefs.informer.metrics, [.tokens, .rewards, .balance])
     }
 
     @MainActor
@@ -160,6 +160,20 @@ final class DashboardEdgeTests: XCTestCase {
         menu.performActionForItem(at: account)
         XCTAssertTrue(window.isVisible)
         XCTAssertTrue(fleet.controllersForTesting.isEmpty)
+    }
+
+    func testRewardsAreIndependentOfBonus() {
+        let empty = WikiVibeWallet(regular: 20, bonus: 0, frozen: nil, currencyName: "USD", currencySymbol: "$")
+        let info = MenuBarInformer(metrics: [.rewards, .balance])
+        XCTAssertNil(empty.visibleBonus)
+        let wallet = WikiVibeWallet(regular: 20, bonus: 3, frozen: nil, currencyName: "USD", currencySymbol: "$")
+        XCTAssertEqual(wallet.visibleBonus, "$3.00")
+        for (total, text) in [(nil as Double?, "—"), (0, "$0.00"), (0.001, "< $0.01"), (8.35, "$8.35")] {
+            let rows = info.readings(wallet: wallet, spending: nil, month: nil, week: nil, speed: nil,
+                                     checkIn: CheckIn(state: .completed, total: total))
+            XCTAssertEqual(rows.map(\.value), [text, "$20.00"])
+        }
+        XCTAssertEqual(CheckIn.page.absoluteString, "https://api.wikivibe.dev/checkin")
     }
 
     func testInformerSeparatesMonthFromForecastAndPreservesZero() {

@@ -7,7 +7,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let menuReadings = InformerValues()
     private var menuOpen = false
-    private var menuConfiguration: (language: AppLanguage, hidden: Bool)?
+    private var menuConfiguration: (language: AppLanguage, hidden: Bool, bonus: Bool)?
     private var fleet: NotchFleet?
     private var preferences: Preferences?
     private(set) var accountWindow: NSWindow?
@@ -48,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @discardableResult
     func startInterface(preferences: Preferences) -> NotchFleet {
         self.preferences = preferences
+        auth.$wallet.compactMap { $0 }.sink { [weak self] _ in
+            self?.auth.refreshCheckIn()
+        }.store(in: &cancellables)
         NSApp.setActivationPolicy(preferences.informer.openAtLaunch ? .regular : .accessory)
         let fleet = NotchFleet(scope: preferences.notchScope, edge: preferences.notchEdge)
         self.fleet = fleet
@@ -158,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     id: "balance",
                     label: L10n.t("Balance"),
                     usedText: wallet.regularText,
-                    detail: wallet.bonusText.map { L10n.t("Bonus") + " " + $0 }
+                    detail: wallet.visibleBonus.map { L10n.t("Bonus") + " " + $0 }
                 )]
             }
         case .signingIn:
@@ -204,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
+        auth.refreshCheckIn()
         updateLocalizedSurface()
     }
 
@@ -214,14 +218,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func installMenu() {
         guard let preferences else { return }
-        let info = preferences.informer
+        let bonus = auth.wallet?.visibleBonus != nil
+        var info = preferences.informer
+        if !bonus { info.metrics.removeAll { $0 == .bonus } }
         let model = info.model(in: performance.selectedIDs)
         let speed = model.flatMap { performance.isStale($0) ? nil : performance.speedText(for: $0) }
         let rows = info.readings(wallet: auth.wallet, spending: auth.spending, month: monthRange.cost,
-                                 week: weekRange.cost, speed: speed)
+                                 week: weekRange.cost, speed: speed, checkIn: auth.checkIn)
         let item = statusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let title = rows.map(\.value).joined(separator: " · ")
-        let summary = rows.map { "\($0.label): \($0.value)" }
+        let title = zip(info.metrics, rows).map { metric, row in
+            metric == .rewards && auth.checkIn.state == .available ? "🎁 " + row.value : row.value
+        }.joined(separator: " · ")
+        var summary = rows.map { "\($0.label): \($0.value)" }
+        if info.metrics.contains(.rewards) { summary.append(L10n.t("Daily check-in") + ": " + auth.checkIn.statusText) }
         if let button = item.button {
             let size = CGFloat(info.points)
             let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
@@ -241,14 +250,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             all.metrics = InformerMetric.allCases
             all.showLabels = true
             let values = all.readings(wallet: auth.wallet, spending: auth.spending, month: monthRange.cost,
-                                      week: weekRange.cost, speed: speed)
+                                      week: weekRange.cost, speed: speed, checkIn: auth.checkIn)
+            menuReadings.checkIn = auth.checkIn
             menuReadings.values = Dictionary(uniqueKeysWithValues: zip(all.metrics, values.map(\.value)))
             return
         }
-        if !menuReadings.values.isEmpty { menuReadings.values = [:] }
+        if !menuReadings.values.isEmpty {
+            menuReadings.values = [:]
+            menuReadings.checkIn = CheckIn()
+        }
         let hidden = preferences.notchVisibility == .hidden
-        guard menuConfiguration?.language != preferences.language || menuConfiguration?.hidden != hidden else { return }
-        menuConfiguration = (preferences.language, hidden)
+        guard menuConfiguration?.language != preferences.language || menuConfiguration?.hidden != hidden || menuConfiguration?.bonus != bonus else { return }
+        menuConfiguration = (preferences.language, hidden, bonus)
         let menu = NSMenu()
         func add(_ title: String, _ action: Selector? = nil, key: String = "") {
             let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -256,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(entry)
         }
         menu.delegate = self
-        let panel = NSHostingView(rootView: InformerMenu(preferences: preferences, readings: menuReadings))
+        let panel = NSHostingView(rootView: InformerMenu(preferences: preferences, readings: menuReadings, showBonus: bonus))
         panel.setFrameSize(panel.fittingSize)
         let controls = NSMenuItem()
         controls.view = panel
@@ -328,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func refreshReadings() {
+        auth.refreshCheckIn(force: true)
         Task { await auth.loadWallet() }
         Task { await performance.refresh(forceCatalog: true) }
     }

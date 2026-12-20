@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum InformerMetric: String, Codable, CaseIterable, Identifiable {
-    case balance, bonus, spent, month, requests, tokens, forecast, speed
+    case balance, rewards, bonus, spent, month, requests, tokens, forecast, speed
     var id: String { rawValue }
     var title: String {
         switch self {
         case .balance: L10n.t("Balance")
+        case .rewards: L10n.t("Check-in rewards")
         case .bonus: L10n.t("Bonus")
         case .spent: HoverStatistic.spent.title
         case .month: HoverStatistic.month.title
@@ -41,7 +42,7 @@ struct MenuBarInformer: Codable, Equatable {
     }
 
     func readings(wallet: WikiVibeWallet?, spending: AccountSpending?, month: Double?, week: Double?,
-                  speed: String?) -> [(label: String, value: String)] {
+                  speed: String?, checkIn: CheckIn = CheckIn()) -> [(label: String, value: String)] {
         func count(_ value: Int?) -> String? {
             guard let value else { return nil }
             return compact ? value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))) : value.formatted()
@@ -51,7 +52,8 @@ struct MenuBarInformer: Codable, Equatable {
             let value: String?
             switch metric {
             case .balance: value = wallet?.regularText
-            case .bonus: value = wallet?.bonusText.map { "+" + $0 }
+            case .rewards: value = wallet?.spendingText(checkIn.total)
+            case .bonus: value = wallet?.visibleBonus.map { "+" + $0 }
             case .spent: value = wallet.flatMap { w in spending?.today.map { "−" + w.spendingText($0) } }
             case .month: value = wallet.flatMap { w in month.map { "−" + w.spendingText($0) + suffix(L10n.t("/mo")) } }
             case .requests: value = count(spending?.todayRequests).map { $0 + suffix(" " + L10n.t("req.")) }
@@ -67,6 +69,7 @@ struct MenuBarInformer: Codable, Equatable {
 @MainActor
 final class InformerValues: ObservableObject {
     @Published var values: [InformerMetric: String] = [:]
+    @Published var checkIn = CheckIn()
 }
 
 struct InformerOptions: View {
@@ -92,10 +95,11 @@ struct InformerOptions: View {
 struct InformerMenu: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var readings: InformerValues
+    var showBonus = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(InformerMetric.allCases) { metric in
+            ForEach(InformerMetric.allCases.filter { $0 != .bonus || showBonus }) { metric in
                 let selected = preferences.informer.metrics.contains(metric)
                 Button { preferences.informer.toggle(metric) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -109,6 +113,15 @@ struct InformerMenu: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            Link(destination: CheckIn.page) {
+                HStack {
+                    Image(systemName: "gift").frame(width: 14)
+                    Text(L10n.t("Daily check-in"))
+                    Spacer()
+                    Text(readings.checkIn.statusText)
+                    Image(systemName: "arrow.up.right").font(.caption)
+                }.frame(height: 22).contentShape(Rectangle())
+            }.buttonStyle(.plain)
             Divider()
             InformerOptions(info: $preferences.informer)
             Toggle(L10n.t("Open account window at launch"), isOn: $preferences.informer.openAtLaunch)
@@ -121,6 +134,7 @@ struct InformerSettings: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var performance: WikiVibePerformanceStore
     @Environment(\.dismiss) private var dismiss
+    var showBonus = false
 
     var body: some View {
         let selected = preferences.informer.metrics
@@ -136,7 +150,8 @@ struct InformerSettings: View {
                 set: { preferences.setWidgetShown($0) }))
             Divider()
             InformerOptions(info: $preferences.informer)
-            ForEach(selected + InformerMetric.allCases.filter { !selected.contains($0) }) { metric in
+            let choices = selected + InformerMetric.allCases.filter { !selected.contains($0) }
+            ForEach(choices.filter { $0 != .bonus || showBonus }) { metric in
                 HStack {
                     Toggle(metric.title, isOn: Binding(get: { selected.contains(metric) }, set: { enabled in
                         if enabled != selected.contains(metric) { preferences.informer.toggle(metric) }
