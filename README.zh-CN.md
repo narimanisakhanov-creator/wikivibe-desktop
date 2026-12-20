@@ -1,7 +1,11 @@
-# WikiVibe macOS 版
+# WikiVibe Desktop 桌面版（macOS 和 Linux）
 
-[简体中文 — 最新文档](README.md#简体中文) · [English](README.md#english) · [Русский](README.md#русский)
+[简体中文](README.md#简体中文) · [English](README.md#english) · [Русский](README.md#русский)
 
-账号登录、余额、窗口自定义，以及为 Codex、oh-my-pi、OpenCode 和 Claude Code 配置“API 密钥”卡片的说明，统一维护在[主 README 的简体中文部分](README.md#简体中文)。
+使用 WikiVibe 查看余额、请求统计和各模型费用，为编程助手配置 API 密钥和模型。
 
-该部分还包括构建与 Node.js 要求、密钥写入规则、备份与恢复、兼容性限制和许可证说明。
+- [下载应用](README.md#wikivibe-desktop)
+- [在 macOS 15 及以上版本安装](README.md#在-macos-上安装) · [配置菜单栏](README.md#macos-菜单栏)
+- [在 Linux amd64 上安装](README.md#在-linux-上安装) · [Linux 详细指南（俄文）](linux/README.md)
+- [API 密钥与代理配置](README.md#api-密钥与代理配置)
+- [更新日志](CHANGELOG.md) · [参与开发](CONTRIBUTING.md#简体中文)
