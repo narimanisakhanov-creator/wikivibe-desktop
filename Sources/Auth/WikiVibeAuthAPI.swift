@@ -13,10 +13,31 @@ protocol WikiVibeAuthAPIInterface: Sendable {
     func account(for session: WikiVibeSession) async throws -> WikiVibeAccount
     func wallet(for session: WikiVibeSession) async throws -> WikiVibeWallet
     func spending(for session: WikiVibeSession) async throws -> AccountSpending
+    func checkIn(for session: WikiVibeSession) async -> CheckIn
     func usageTotals(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone, keyID: Int?) async throws -> UsageTotals
     func usageTrend(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone) async throws -> [UsageDay]
     func usageModels(for session: WikiVibeSession, from: String, to: String, timeZone: TimeZone) async throws -> [UsageModelCost]
     func revoke(refreshToken: String) async
+}
+
+struct CheckIn: Sendable, Equatable {
+    enum State: String, Decodable, Sendable {
+        case available, pending, completed, paused
+
+        var title: String {
+            switch self {
+            case .available: L10n.t("Available today")
+            case .pending: L10n.t("Pending")
+            case .completed: L10n.t("Claimed today")
+            case .paused: L10n.t("Check-in paused")
+            }
+        }
+    }
+
+    static let page = WikiVibeAuthContract.panel.appendingPathComponent("checkin")
+    var state: State?
+    var total: Double?
+    var statusText: String { state?.title ?? "—" }
 }
 
 struct AccountSpending: Decodable, Sendable {
@@ -334,6 +355,21 @@ struct WikiVibeAuthAPI: WikiVibeAuthAPIInterface {
                       query: [URLQueryItem(name: "timezone", value: TimeZone.current.identifier)])
     }
 
+    func checkIn(for session: WikiVibeSession) async -> CheckIn {
+        struct Status: Decodable { let state: CheckIn.State }
+        struct History: Decodable {
+            struct Summary: Decodable { let amount: String }
+            let summary: Summary
+        }
+        let path = "/api/v1/plugins/tokenflux.checkin/api/"
+        async let status: Status? = try? get(path: path + "status", token: session.accessToken,
+            query: [URLQueryItem(name: "timezone", value: TimeZone.current.identifier)])
+        async let history: History? = try? get(path: path + "history", token: session.accessToken,
+            query: [URLQueryItem(name: "scope", value: "all")])
+        let amount = await history.flatMap { Double($0.summary.amount) }
+        return await CheckIn(state: status?.state, total: amount?.isFinite == true ? amount : nil)
+    }
+
     private struct TrendPayload: Decodable { let trend: [UsageDay] }
     private struct ModelsPayload: Decodable { let models: [UsageModelCost] }
 
@@ -404,6 +440,11 @@ struct WikiVibeAuthAPI: WikiVibeAuthAPIInterface {
             throw WikiVibeAuthError.transport(error.localizedDescription)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // Plugin routes return their own JSON directly. A plugin refusal is local to it.
+        if request.url?.path.hasPrefix("/api/v1/plugins/") == true {
+            guard (200..<300).contains(status) else { throw WikiVibeAuthError.transport("HTTP \(status)") }
+            return try JSONDecoder().decode(Payload.self, from: data)
+        }
         // A report may be unavailable or forbidden on an otherwise valid account.
         // Only HTTP 401 warrants rotating its bearer credential.
         let isUsage = request.url?.path.hasPrefix("/api/v1/usage/") == true

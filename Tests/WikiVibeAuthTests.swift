@@ -651,6 +651,8 @@ private final class StubAuthAPI: WikiVibeAuthAPIInterface, @unchecked Sendable {
 
     init(account: WikiVibeAccount) { self.account = account }
 
+    func checkIn(for session: WikiVibeSession) async -> CheckIn { CheckIn() }
+
     func spending(for session: WikiVibeSession) async throws -> AccountSpending {
         AccountSpending(today: 1, total: 2)
     }
