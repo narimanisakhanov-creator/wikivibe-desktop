@@ -99,6 +99,12 @@ with tempfile.TemporaryDirectory() as home:
     if not desktop.wayland:
         widget.task_button.set_active(True)
         assert not desktop.edge.get_skip_taskbar_hint() and WidgetSettings(desktop.home).taskbar
+        with patch.object(desktop, 'quit') as quit_app:
+            desktop.edge.close()
+            while context.pending():
+                context.iteration(False)
+            quit_app.assert_called_once()
+            assert desktop.edge.get_visible()
         widget.task_button.set_active(False)
         assert desktop.edge.get_skip_taskbar_hint()
     panel = desktop.indicator

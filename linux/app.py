@@ -130,12 +130,12 @@ class Desktop(Gtk.Application):
         button.add_events(Gdk.EventMask.BUTTON1_MOTION_MASK)
         button.connect('event', self.edge_event)
         self.wayland = 'Wayland' in type(screen.get_display()).__name__
+        self.edge.connect('delete-event', self.close_widget)
         if self.wayland:
             # Wayland does not allow clients to position normal windows globally.
             self.edge.set_decorated(True)
             self.edge.set_skip_taskbar_hint(False)
             self.edge.set_accept_focus(True)
-            self.edge.connect('delete-event', self.close_widget)
             self.edge.show_all()
             return
         self.edge.connect("size-allocate", self.place_edge)
@@ -228,9 +228,9 @@ class Desktop(Gtk.Application):
         self.dashboard = Dashboard(self)
         pages.append_page(self.dashboard, label(tr('Statistics')))
         self.hover = Hover(self)
-        speeds = SpeedPanel(self.home, self.hover.set_speed)
-        pages.append_page(speeds, label(tr('Model speed')))
-        self.indicator = Indicator(self, speeds)
+        self.speeds = SpeedPanel(self.home, self.hover.set_speed)
+        pages.append_page(self.speeds, label(tr('Model speed')))
+        self.indicator = Indicator(self, self.speeds)
         appearance = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         appearance.add(self.dashboard.settings)
         pages.append_page(appearance, label(tr('Appearance')))
