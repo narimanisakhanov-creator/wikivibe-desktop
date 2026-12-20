@@ -258,22 +258,27 @@ class Api:
         return Wallet(amount("balance", True), amount("bonus_balance"), amount("frozen_balance"),
                       display_text(settings.get("balance_unit_name")), display_text(settings.get("balance_unit_symbol")))
 
-    def keys(self, session, scope="personal"):
+    def key_rows(self, session, scope):
         if scope not in ("personal", "team"):
             raise unreadable()
-        rows = {}
         for page in range(1, 10_001):
             data = self.panel(f"keys?page={page}&page_size=100&scope={scope}", session=session)
             pages = data.get("pages")
             if type(pages) is not int or not 0 <= pages <= 10_000:
                 raise unreadable()
             for item in list_value(data.get("items")):
-                key = account_key(item, scope)
-                if key is not None:
-                    rows.setdefault(key.id, key)
+                yield object_value(item)
             if page >= pages:
-                return list(rows.values())
+                return
         raise unreadable()
+
+    def keys(self, session, scope="personal"):
+        rows = {}
+        for item in self.key_rows(session, scope):
+            key = account_key(item, scope)
+            if key is not None:
+                rows.setdefault(key.id, key)
+        return list(rows.values())
 
     def models(self, gateway, key):
         if gateway not in GATEWAYS:
