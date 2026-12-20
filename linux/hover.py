@@ -4,7 +4,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 from client import ClientError
 from i18n import tr
-from usage import hover_metric
+from usage import indicator_metrics
 
 
 PURCHASE = 'https://api.wikivibe.dev/purchase'
@@ -65,6 +65,7 @@ class Hover:
     def clear(self):
         self._wallet = None
         self.metric.set_text('')
+        self.desktop.indicator.update(None, {})
         self.metric.hide()
 
     def sync(self, sender=None):
@@ -75,17 +76,27 @@ class Hover:
         if account.current is None or account.name is None or wallet is None:
             self.clear()
             return
+        indicator = self.desktop.indicator
+        metric = self.choice.get_active_id()
+        metrics = set(indicator.metrics).union([metric]).intersection(('today', 'month', 'requests', 'tokens', 'forecast'))
         if sender is None and self._wallet is wallet:
             return
-        self.clear()
-        metric = self.choice.get_active_id()
-        if self.desktop.busy or metric == 'hide':
+        self.metric.hide()
+        self._wallet = None
+        indicator.update(wallet, {})
+        if self.desktop.busy:
             return
         self._wallet = wallet
+        if not metrics:
+            return
 
-        def render(value):
-            if (value is None or account.current is None or account.wallet is not wallet
-                    or self._wallet is not wallet or self.choice.get_active_id() != metric):
+        def render(values):
+            if (account.current is None or account.wallet is not wallet or self._wallet is not wallet
+                    or self.choice.get_active_id() != metric):
+                return
+            indicator.update(wallet, values)
+            value = values.get(metric)
+            if value is None:
                 return
             if metric in ('today', 'month'):
                 text = wallet.amount(value)
@@ -96,7 +107,7 @@ class Hover:
             self.metric.set_text(f'{self.choice.get_active_text()}: {text}')
             self.metric.show()
 
-        self.desktop.start(lambda: hover_metric(account, metric), '', render, quiet=True)
+        self.desktop.start(lambda: indicator_metrics(account, metrics), '', render, quiet=True)
 
     def _position(self, card, *_):
         if card.get_mapped() and not self.desktop.wayland:

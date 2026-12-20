@@ -19,6 +19,7 @@ class SpeedPanel(Gtk.Box):
     def __init__(self, home: Path, on_summary: Callable[[str], None]):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.on_summary = on_summary
+        self.on_readings = None
         self.store = SpeedStore(home, self._submit, self._render)
         self._closed = False
         self._timers = []
@@ -123,6 +124,8 @@ class SpeedPanel(Gtk.Box):
             self._render_rows(now)
         self.status.set_text("\n".join(messages))
         self.status.set_visible(bool(messages))
+        if self.on_readings:
+            self.on_readings()
         summary = store.summary(now)
         if self._summary != summary:
             self._summary = summary

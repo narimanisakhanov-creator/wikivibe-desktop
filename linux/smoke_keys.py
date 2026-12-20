@@ -94,6 +94,43 @@ with tempfile.TemporaryDirectory() as home:
     while desktop.busy:
         context.iteration(True)
     smoke_update_button(desktop, context, image)
+    from widget import WidgetSettings
+    from speed import Reading
+    from datetime import datetime, timezone
+    widget = desktop.widget
+    assert not widget.above
+    widget.pin.set_active(True)
+    assert WidgetSettings(desktop.home).above
+    widget.pin.set_active(False)
+    if not desktop.wayland:
+        widget.task_button.set_active(True)
+        assert not desktop.edge.get_skip_taskbar_hint() and WidgetSettings(desktop.home).taskbar
+        with patch.object(desktop, 'quit') as quit_app:
+            desktop.edge.close()
+            while context.pending():
+                context.iteration(False)
+            quit_app.assert_called_once()
+            assert desktop.edge.get_visible()
+        widget.task_button.set_active(False)
+        assert desktop.edge.get_skip_taskbar_hint()
+    panel = desktop.indicator
+    panel.labels.set_active(False)
+    panel.size.set_value(16)
+    for key in ('requests', 'balance', 'speed'):
+        panel.buttons[key].set_active(True)
+        while desktop.busy:
+            context.iteration(True)
+    panel.store.enabled = True
+    panel.store.selected = {'first': None, 'second': None}
+    panel.store.readings['second'] = Reading(datetime.now(timezone.utc), 1, 42.5, 0.1)
+    panel.refresh_models()
+    panel.models.set_active_id('second')
+    assert panel.action.get_state().unpack() == ('20  ·  $1.00  ·  42.5', 16)
+    panel.store.enabled = False
+    panel.reset()
+    while desktop.busy:
+        context.iteration(True)
+    assert panel.action.get_state().unpack() == ('', 16)
     assert desktop.load_keys.get_sensitive(), desktop.status.get_text()
     assert desktop.install_button.get_sensitive()
     assert desktop.edge.get_visible()

@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from client import Api, ClientError, Session, Wallet
 from session import AccountSession
 from test_client import local_http, reply
-from usage import hover_metric, report
+from usage import indicator_metrics, report
 
 
 class UsageTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class UsageTests(unittest.TestCase):
                                                ("requests", 10, 10, 0), ("tokens", 10, 10, 9_000_000_000),
                                                ("forecast", 3, 9, 2.5)]:
             with self.subTest(metric=metric), patch.object(self.account.api, "panel", return_value=totals) as get:
-                self.assertEqual(hover_metric(self.account, metric), expected)
+                self.assertEqual(indicator_metrics(self.account, {metric})[metric], expected)
                 get.assert_called_once()
                 url = urlsplit(get.call_args.args[0])
                 self.assertEqual(url.path, "usage/stats")
@@ -124,10 +124,17 @@ class UsageTests(unittest.TestCase):
 
     def test_hover_missing_or_hidden_never_substitutes_an_amount(self):
         with patch.object(self.account.api, "panel", return_value={"total_cost": 42, "total_tokens": False}) as get:
-            self.assertIsNone(hover_metric(self.account, "hide"))
+            self.assertEqual(indicator_metrics(self.account, set()), {})
             get.assert_not_called()
             for metric in ("today", "month", "requests", "tokens", "forecast"):
-                self.assertIsNone(hover_metric(self.account, metric))
+                self.assertIsNone(indicator_metrics(self.account, {metric})[metric])
+
+    def test_three_daily_metrics_share_one_request(self):
+        totals = dict(total_requests=12, total_tokens=2300, total_actual_cost=4)
+        with patch.object(self.account.api, 'panel', return_value=totals) as get:
+            self.assertEqual(indicator_metrics(self.account, {'today', 'requests', 'tokens'}),
+                             dict(today=4, requests=12, tokens=2300))
+            get.assert_called_once()
 
     def test_calendar_dates_actual_costs_and_account_forecast(self):
         seen = []
