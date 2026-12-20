@@ -88,23 +88,32 @@ def _forecast(wallet, totals):
         return _amount(max(0, wallet.regular) / cost * 7)
 
 
-def hover_metric(account, metric):
-    """Fetch only the selected account-wide total; never load report charts on hover."""
-    if metric not in ("today", "month", "requests", "tokens", "forecast") or account.wallet is None:
-        return None
+def indicator_metrics(account, metrics):
+    """One request per distinct calendar range, shared by hover and panel."""
+    if not metrics or account.wallet is None:
+        return {}
     zone = _local_zone()
     today = datetime.now(zone).date()
-    first = last = today
-    if metric == "month":
-        first = today.replace(day=1)
-    elif metric == "forecast":
-        first, last = today - timedelta(days=7), today - timedelta(days=1)
-    totals = account.authorized(lambda session: _get(account, session, zone, "stats", first, last))
-    if metric == "forecast":
-        return _forecast(account.wallet, totals)
-    if metric in ("requests", "tokens"):
-        return _count(totals.get("total_" + metric))
-    return _amount(totals.get("total_actual_cost"))
+
+    def load(session):
+        values = {}
+        if metrics.intersection(('today', 'tokens', 'requests')):
+            totals = _get(account, session, zone, 'stats', today, today)
+            values.update(today=_amount(totals.get('total_actual_cost')),
+                          requests=_count(totals.get('total_requests')),
+                          tokens=_count(totals.get('total_tokens')))
+        if 'month' in metrics:
+            if today.day == 1 and 'today' in values:
+                values['month'] = values['today']
+            else:
+                totals = _get(account, session, zone, 'stats', today.replace(day=1), today)
+                values['month'] = _amount(totals.get('total_actual_cost'))
+        if 'forecast' in metrics:
+            totals = _get(account, session, zone, 'stats', today - timedelta(days=7), today - timedelta(days=1))
+            values['forecast'] = _forecast(account.wallet, totals)
+        return values
+
+    return account.authorized(load)
 
 
 def report(account, start: date, end: date, key_id=None):

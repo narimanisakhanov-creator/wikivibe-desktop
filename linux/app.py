@@ -20,6 +20,7 @@ import updates
 import installer
 from hover import Hover
 from widget import WidgetSettings
+from indicator import Indicator, panel_output
 
 RESOURCES = Path(__file__).resolve().parent
 CSS = b"""
@@ -101,10 +102,10 @@ class Desktop(Gtk.Application):
             self.edge.set_visual(rgba)
         self.edge.set_decorated(False)
         self.edge.set_resizable(False)
-        self.edge.set_keep_above(True)
-        self.edge.set_skip_taskbar_hint(True)
+        self.edge.set_keep_above(self.widget.above)
+        self.edge.set_skip_taskbar_hint(not self.widget.taskbar)
         self.edge.set_skip_pager_hint(True)
-        self.edge.set_accept_focus(False)
+        self.edge.set_accept_focus(self.widget.taskbar)
         self.edge.set_focus_on_map(False)
         content = row()
         content.add(Gtk.Image.new_from_pixbuf(self.logo(20)))
@@ -229,6 +230,7 @@ class Desktop(Gtk.Application):
         self.hover = Hover(self)
         speeds = SpeedPanel(self.home, self.hover.set_speed)
         pages.append_page(speeds, label(tr('Model speed')))
+        self.indicator = Indicator(self, speeds)
         appearance = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         appearance.add(self.dashboard.settings)
         pages.append_page(appearance, label(tr('Appearance')))
@@ -574,6 +576,9 @@ class Desktop(Gtk.Application):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ['--panel']:
+        print(panel_output())
+        sys.exit(0)
     desktop = Desktop()
     result = desktop.run(sys.argv)
     # Release the single-instance D-Bus name before starting the new build.
