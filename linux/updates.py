@@ -8,6 +8,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 from http.client import HTTPException
 from pathlib import Path
@@ -76,7 +77,7 @@ def latest_linux_release():
     raise ValueError("Incomplete release list")
 
 
-def _download(version, package):
+def _download(version, package, progress=None):
     # GitHub normalizes '~' to '.' in published asset names. Use its API digest,
     # not a checksum file fetched from the same download redirect.
     tag = 'linux-v' + version
@@ -93,6 +94,8 @@ def _download(version, package):
     if type(size) is not int or not 0 < size <= 256 * 1024 * 1024:
         raise ValueError('Invalid package size')
     digest = hashlib.sha256()
+    total = size
+    last_percent = -1
     url = f'https://github.com/{_REPO}/releases/download/{tag}/{name}'
     with urllib.request.urlopen(url, timeout=30) as source, package.open('xb') as target:
         if not source.geturl().startswith('https://'):
@@ -103,6 +106,10 @@ def _download(version, package):
                 raise ValueError('Oversized package')
             digest.update(chunk)
             target.write(chunk)
+            percent = (total - size) * 100 // total
+            if progress and percent != last_percent:
+                progress(tr('Downloading WikiVibe {version}… {percent}%', version=version, percent=percent))
+                last_percent = percent
         if size or asset['digest'] != 'sha256:' + digest.hexdigest():
             raise ValueError('Invalid package digest')
         target.flush()
@@ -131,7 +138,7 @@ def _check_image(image, original=None):
     return current
 
 
-def _upgrade(current, version, image, original=None):
+def _upgrade(current, version, image, original=None, progress=None):
     if version_key(version) <= version_key(current):
         raise ValueError('Not an upgrade')
     if image:
@@ -139,7 +146,7 @@ def _upgrade(current, version, image, original=None):
     # Stage beside the running AppImage so replacement is a single rename.
     with tempfile.TemporaryDirectory(dir=image.parent if image else '/tmp') as directory:
         package = Path(directory) / ('update.AppImage' if image else 'update.deb')
-        _download(version, package)
+        _download(version, package, progress)
         if image:
             # Keep private installations private. Never copy special or shared write bits.
             package.chmod((original.st_mode & 0o755) | 0o100)
@@ -151,6 +158,8 @@ def _upgrade(current, version, image, original=None):
             actual = subprocess.check_output(['/usr/bin/dpkg-deb', '-f', package, field], text=True)
             if actual.strip() != value:
                 raise ValueError('Unexpected package metadata')
+        if progress:
+            progress(tr('Package verified. Confirm installation in the system dialog.'))
         subprocess.run(['/usr/bin/pkexec', '/usr/bin/apt-get', 'install', '--no-remove', '-y', package],
                        check=True)
         return '/usr/bin/wikivibe-linux'
@@ -211,16 +220,35 @@ def install(desktop, header):
         version = last_update
         button.set_sensitive(False)
         upgrade.set_sensitive(False)
-        message = tr("Downloading and installing WikiVibe {version}...", version=version)
+        message = tr('Downloading WikiVibe {version}… {percent}%', version=version, percent=0)
         status.set_text(message)
+
+        def show_progress(text):
+            status.set_text(text)
+            desktop.status.set_text(text)
+
+        def progress(text):
+            GLib.idle_add(show_progress, text)
 
         def work():
             try:
-                return _upgrade(current, version, image, original), None
+                return _upgrade(current, version, image, original, progress), None
             except _ImageChanged:
                 return None, tr("The AppImage moved or changed. Reopen WikiVibe from the current file.")
-            except (OSError, HTTPException, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
-                return None, tr("Update cancelled or failed. Retry or install from GitHub.")
+            except subprocess.CalledProcessError as exc:
+                if exc.cmd[0] == '/usr/bin/pkexec' and exc.returncode in (126, 127):
+                    return None, tr('Installation was not authorized. Open WikiVibe from the desktop menu and retry.')
+                return None, tr('Package installation failed (exit code {code}).', code=exc.returncode)
+            except FileNotFoundError as exc:
+                if exc.filename == '/usr/bin/pkexec':
+                    return None, tr('Install pkexec or install the .deb manually.')
+                return None, tr('Cannot access the update file.')
+            except (urllib.error.URLError, TimeoutError, ConnectionError, HTTPException):
+                return None, tr('Download interrupted. Check your connection and retry.')
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return None, tr('Update verification failed. Installation stopped.')
+            except (OSError, subprocess.SubprocessError):
+                return None, tr('Cannot access the update file.')
 
         def completed(result):
             launcher, error = result
