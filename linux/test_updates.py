@@ -82,6 +82,18 @@ class UpgradeTests(unittest.TestCase):
         release = dict(tag_name='linux-v0.1.0-preview.6', assets=[asset])
         return patch('updates.urllib.request.urlopen', side_effect=[response(release), data])
 
+    def test_download_progress_and_verification_precede_authorization(self):
+        messages = []
+        with self.offer('.deb'), patch('updates.subprocess.check_output', side_effect=[
+                'wikivibe-linux', '0.1.0~preview.6', 'amd64']), patch('updates.subprocess.run'):
+            updates._upgrade('0.1.0-preview.5', '0.1.0-preview.6', None, progress=messages.append)
+        self.assertIn('100%', messages[0])
+        self.assertEqual(messages[-1], updates.tr('Package verified. Confirm installation in the system dialog.'))
+        messages.clear()
+        with self.offer('.deb', b'changed'), self.assertRaises(ValueError):
+            updates._upgrade('0.1.0-preview.5', '0.1.0-preview.6', None, progress=messages.append)
+        self.assertEqual(len(messages), 1)
+
     def test_appimage_rejects_corruption_and_replaces_only_verified_file(self):
         with tempfile.TemporaryDirectory() as folder:
             image = Path(folder) / 'My WikiVibe'
@@ -105,7 +117,7 @@ class UpgradeTests(unittest.TestCase):
                 other = Path(folder) / 'other'
                 other.write_bytes(b'manual install')
 
-                def download(version, package):
+                def download(version, package, progress):
                     package.write_bytes(b'new')
                     if action == 'replace':
                         other.replace(image)
@@ -201,6 +213,26 @@ class UpdateNotificationTests(unittest.TestCase):
                 updates.tr("The AppImage moved or changed. Reopen WikiVibe from the current file."))
             self.assertEqual(image.read_bytes(), b'manual install')
             upgrade.set_sensitive.assert_called_with(True)
+
+    def test_failed_install_identifies_stage_and_allows_retry(self):
+        self.desktop.busy = self.desktop.confirmation_open = False
+        self.desktop.start.side_effect = lambda work, message, done: done(work())
+        self.fetch.return_value = response([{'tag_name': 'linux-v0.1.0-preview.6'}])
+        updates.install(self.desktop, Mock())
+        self.finish_check()
+        upgrade = self.gi.Gtk.Button.return_value
+        _, clicked = upgrade.connect.call_args.args
+        for error, message in [
+            (TimeoutError(), 'Download interrupted. Check your connection and retry.'),
+            (ValueError(), 'Update verification failed. Installation stopped.'),
+            (subprocess.CalledProcessError(127, ['/usr/bin/pkexec']),
+             'Installation was not authorized. Open WikiVibe from the desktop menu and retry.'),
+        ]:
+            with self.subTest(error=error), patch('updates._upgrade', side_effect=error):
+                clicked(upgrade)
+                self.desktop.status.set_text.assert_called_with(updates.tr(message))
+                upgrade.set_sensitive.assert_called_with(True)
+                self.desktop.quit.assert_not_called()
 
     def test_isolated_home_skips_automatic_checks_but_manual_retry_works(self):
         self.desktop.home = Path.home() / "smoke"
